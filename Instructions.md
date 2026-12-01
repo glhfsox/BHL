@@ -24,3 +24,31 @@ python3 --version                            # 3.9+ is needed for the hooks
 ## Branches and releases
 - `dev` is the integration branch: feature branches start from it and PR back into it with `-B dev`, and the bot merges them. GitHub's default branch is `main`, so a PR without `-B` would target it; the hook blocks that.
 - `main` is production. Release = a PR `dev` → `main` (`gh pr create -B main -H dev`); the bot merges it with a merge commit (not squash, so `dev` and `main` don't diverge) and refuses PRs into `main` from any other branch. Then tag it: `git tag v0.1 origin/main && git push origin v0.1`.
+
+## Deploy (Cloud Run)
+Every merge into `main` (a release) builds and deploys every service in [contracts/services.json](contracts/services.json) to Cloud Run (`.github/workflows/deploy.yml`). Re-run it by hand: Actions → deploy → Run workflow (on `main` only: GCP trusts no other branch, so unreviewed code can't reach production or the secrets).
+
+A service is a folder with a `Dockerfile`. Rules that keep it deployable (and portable to Kubernetes later):
+- listen on `$PORT` (Cloud Run sets it, default 8080);
+- read secrets and other services' addresses from env vars, never hardcode them;
+- keep no state on local disk: use a managed DB or bucket.
+
+Add a service: an entry in `contracts/services.json` plus a line in your `STATE.md` section, in the same PR.
+```json
+{"services": {
+  "backend": {
+    "path": "backend",
+    "secrets": ["ANTHROPIC_API_KEY"],
+    "env": {"LOG_LEVEL": "info"},
+    "flags": ["--memory=1Gi", "--min-instances=1"]
+  }
+}}
+```
+- `path`: folder with the Dockerfile. The key is the service name (lowercase, digits, `-`).
+- Every service gets `<NAME>_URL` of every service (`BACKEND_URL`, `ML_WORKER_URL`, …). All services are public HTTPS.
+- `secrets`: Secret Manager secrets, injected as env vars of the same name. Add or change one (owner of the GCP project):
+  `printf %s "$VALUE" | gcloud secrets create ANTHROPIC_API_KEY --data-file=-` (new) or `gcloud secrets versions add ANTHROPIC_API_KEY --data-file=-` (new value; takes effect on the next deploy).
+- `flags`: extra `gcloud run deploy` flags (memory, CPU, `--min-instances=1` against cold starts on demo day, `--timeout`, GPU).
+- Check what will run: `DRY_RUN=1 GCP_PROJECT=p GCP_PROJECT_NUMBER=1 GCP_REGION=r RUN_SA=s TAG=t python3 scripts/deploy.py`.
+
+One-time setup (repo infra owner): create a GCP project with billing, then `scripts/setup-gcp.sh <project-id> [region]`. It enables the APIs, creates the Artifact Registry repo, the runtime and deploy service accounts and Workload Identity Federation for this repo (no JSON keys), and sets the GitHub variables the workflow reads. If it fails right after creating a service account (IAM takes a few seconds to catch up), run it again.

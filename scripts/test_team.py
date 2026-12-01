@@ -66,7 +66,7 @@ for zone in ['ai', 'data', 'backend', 'frontend', 'presentation', 'contracts']:
     assert f"/{zone}/" in patterns, zone
 assert team.owners_of("contracts/ai/x.md", real) == ['@glhfsox']
 assert team.owners_of("contracts/data/x.md", real) == ['@glhfsox', '@spdsslg']
-assert team.owners_of("contracts/backend/x.md", real) == ['@SviatoslavShpylovyi']
+assert team.owners_of("contracts/backend/x.md", real) == ['@SviatoslavShpylovyi', '@oshuptar']
 assert len(team.owners_of("contracts/ports.md", real)) == 4
 
 # `gh pr create` must carry the filled-in template
