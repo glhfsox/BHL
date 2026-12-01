@@ -1,0 +1,13 @@
+# Path → owner. The last match wins. Login = GitHub login = `git config team.member`.
+# The hooks (scripts/team.py) understand only the "*", "/dir/" and "/file" forms.
+*                          @glhfsox @oshuptar @spdsslg @SviatoslavShpylovyi
+/ai/                       @glhfsox
+/data/                     @glhfsox @spdsslg
+/backend/                  @SviatoslavShpylovyi @oshuptar
+/frontend/                 @oshuptar @glhfsox @spdsslg @SviatoslavShpylovyi
+/presentation/             @oshuptar @glhfsox @spdsslg @SviatoslavShpylovyi
+/contracts/                @glhfsox @spdsslg @SviatoslavShpylovyi @oshuptar
+/contracts/ai/             @glhfsox
+/contracts/data/           @glhfsox @spdsslg
+/contracts/backend/        @SviatoslavShpylovyi @oshuptar
+/STATE.md                  @glhfsox @spdsslg @SviatoslavShpylovyi @oshuptar
