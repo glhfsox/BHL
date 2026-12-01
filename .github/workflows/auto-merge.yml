@@ -11,6 +11,8 @@ permissions:
   contents: write
   pull-requests: write
   actions: read
+  checks: read    # gh pr view --json statusCheckRollup
+  statuses: read
 
 jobs:
   merge:
