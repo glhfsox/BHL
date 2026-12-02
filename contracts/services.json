@@ -1,5 +1,4 @@
 {
   "services": {
-    "hello": {"path": "hello", "secrets": ["ANTHROPIC_API_KEY"]}
   }
 }
