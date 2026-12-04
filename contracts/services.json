@@ -1,4 +1,6 @@
 {
   "services": {
+    "smoke-api": {"path": "scripts/smoke/api"},
+    "smoke-web": {"path": "scripts/smoke/web"}
   }
 }

@@ -30,7 +30,9 @@ Input: PR number `N` and head SHA `SHA` (the commit the gate ran on).
 ## Release PRs (base `main`)
 `main` is production and is updated only from `dev`.
 - Head is not `dev`, or `isCrossRepository` is true → comment: PRs into `main` come only from `dev`; retarget this one to `dev`. Don't merge.
-- Head is `dev`: the zone, STATE.md and contract rules were already applied when each change landed in `dev`; don't apply them again. Merge when `gate` concluded SUCCESS on `SHA` and `mergeable` is `MERGEABLE` (`CONFLICTING` → comment that `main` has commits `dev` lacks and the repo owner must merge `main` into `dev`).
+- Head is `dev`: the zone, STATE.md and contract rules were already applied when each change landed in `dev`; don't apply them again.
+- The PR body must contain a line `Tested on staging: <sha>` whose sha (7 or more hex chars) is a prefix of `SHA`: the team checked exactly this `dev` commit on staging. Missing or different (`dev` moved after the check) → comment: test the current `dev` head on staging, then put its sha in the body. Don't merge.
+- Merge when `gate` concluded SUCCESS on `SHA` and `mergeable` is `MERGEABLE` (`CONFLICTING` → comment that `main` has commits `dev` lacks and the repo owner must merge `main` into `dev`).
 - Merge with exactly `gh pr merge N --merge --match-head-commit SHA`: a merge commit, not squash, so `dev` and `main` don't diverge; never delete `dev`.
 
 ## Comments

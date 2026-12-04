@@ -10,7 +10,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  actions: write   # dispatch deploy.yml after a release merge
+  actions: write   # dispatch deploy.yml after a merge
   checks: read    # gh pr view --json statusCheckRollup
   statuses: read
 
@@ -41,8 +41,9 @@ jobs:
           claude -p "PR #$PR in $GITHUB_REPOSITORY, head SHA $SHA. Decide and act." \
             --agent pr-merger --model sonnet --effort high \
             --allowedTools "Read,Grep,Glob,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(sleep:*),Bash(gh pr comment $PR --body:*),Bash(gh pr merge $PR --squash --delete-branch --match-head-commit $SHA),Bash(gh pr merge $PR --merge --match-head-commit $SHA)"
-      # a merge made with GITHUB_TOKEN triggers no push workflows, so start the deploy of a merged release explicitly
+      # a merge made with GITHUB_TOKEN triggers no push workflows, so start the deploy (dev → staging, main → prod) explicitly
       - run: |
-          if [ "$(gh pr view "$PR" --json baseRefName,state -q '.baseRefName + " " + .state')" = "main MERGED" ]; then
-            gh workflow run deploy.yml --ref main
+          read -r base state <<< "$(gh pr view "$PR" --json baseRefName,state -q '.baseRefName + " " + .state')"
+          if [ "$state" = MERGED ]; then
+            gh workflow run deploy.yml --ref "$base"
           fi

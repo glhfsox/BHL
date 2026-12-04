@@ -1,0 +1,2 @@
+FROM python:3.12-slim
+CMD ["python", "-c", "import http.server as h, json, os\nclass H(h.BaseHTTPRequestHandler):\n    def do_GET(self):\n        b = json.dumps({'path': self.path, **{k: v for k, v in os.environ.items() if k.endswith('_URL')}}).encode()\n        self.send_response(200); self.send_header('Content-Type', 'application/json'); self.end_headers(); self.wfile.write(b)\nh.HTTPServer(('', int(os.environ['PORT'])), H).serve_forever()"]

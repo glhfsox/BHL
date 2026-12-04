@@ -1,17 +1,21 @@
 name: deploy
+# main → production; dev → staging (every service as <name>-stg)
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
-concurrency: deploy
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: ${{ github.ref_name == 'dev' }}  # staging only needs the newest dev
 permissions:
   contents: read
   id-token: write
+  issues: write  # report a failed deploy on the board
 
 jobs:
   deploy:
-    if: vars.GCP_PROJECT != ''
+    if: vars.GCP_PROJECT != '' && (github.ref_name == 'main' || github.ref_name == 'dev')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -28,3 +32,15 @@ jobs:
           GCP_REGION: ${{ vars.GCP_REGION }}
           RUN_SA: ${{ vars.RUN_SA }}
           TAG: ${{ github.sha }}
+          STAGE: ${{ github.ref_name == 'dev' && 'stg' || '' }}
+      # deploys are started by merges, not by a person, so nobody gets the failure email: put it on the board
+      - if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create board --force --color fbca04
+          for z in ai data backend frontend; do gh label create "zone:$z" --force --color c5def5; done
+          gh issue create --title "deploy of ${{ github.ref_name }} failed at ${GITHUB_SHA::7}" \
+            --body "$RUN — services may run mixed versions until the next green deploy." \
+            --label board --label zone:ai --label zone:data --label zone:backend --label zone:frontend
