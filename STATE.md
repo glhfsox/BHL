@@ -5,7 +5,7 @@ Cross-zone changes: only what other teammates' agents need to know. Rules are in
 Format: `- DD-MM HH:MM · **what** — what changed for others. Affects: zones. Where: path.`
 
 ## glhfsox — ai, data
-- 04-12 17:57 · **Staging + Cloud Run deploy** — every merge into `dev` deploys all services in `contracts/services.json` as `<name>-stg` (staging), every merge into `main` deploys production; `<NAME>_URL` always points at the same stage. Release = PR dev → main with `Tested on staging: <sha>` after walking the demo path on staging. A secret that points at state (DB, bucket) needs a staging copy via `stg_secrets`. A service listens on `$PORT`, reads secrets and URLs from env, keeps no local state; list callees before callers. Affects: ai, data, backend, frontend. Where: contracts/services.json, Instructions.md#deploy-cloud-run.
+- 04-12 18:01 · **Staging + Cloud Run deploy** — every merge into `dev` deploys all services in `contracts/services.json` as `<name>-stg` (staging), every merge into `main` deploys production; `<NAME>_URL` always points at the same stage. Release = PR dev → main with `Tested on staging: <sha>` after walking the demo path on staging. A secret that points at state (DB, bucket) needs a staging copy via `stg_secrets`. A service listens on `$PORT`, reads secrets and URLs from env, keeps no local state; list callees before callers. Affects: ai, data, backend, frontend. Where: contracts/services.json, Instructions.md#deploy-cloud-run.
 
 ## spdsslg — data
 
