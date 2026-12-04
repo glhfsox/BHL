@@ -1,8 +1,9 @@
 name: deploy
-# main → production; dev → staging (every service as <name>-stg)
+# main → production on every push; dev → staging (every service as <name>-stg) only on demand:
+# a merged PR labelled `stg` (auto-merge dispatches it) or `gh workflow run deploy.yml --ref dev`
 on:
   push:
-    branches: [main, dev]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
