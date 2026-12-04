@@ -29,15 +29,21 @@ bind "$DEPLOY_SA" roles/artifactregistry.writer
 g iam service-accounts add-iam-policy-binding "$RUN_SA" --member "serviceAccount:$DEPLOY_SA" \
   --role roles/iam.serviceAccountUser >/dev/null
 
-# Workload Identity Federation: only workflows of this repo running on main can act as the deploy account; no JSON keys
+# Workload Identity Federation: only workflows of this repo running on main (prod) or dev (staging) can act as the
+# deploy account; no JSON keys
+COND="assertion.repository=='$REPO' && assertion.ref in ['refs/heads/main', 'refs/heads/dev']"
 g iam workload-identity-pools describe github --location global >/dev/null 2>&1 ||
   g iam workload-identity-pools create github --location global
-g iam workload-identity-pools providers describe github --location global --workload-identity-pool github \
-  >/dev/null 2>&1 ||
+if g iam workload-identity-pools providers describe github --location global --workload-identity-pool github \
+  >/dev/null 2>&1; then
+  g iam workload-identity-pools providers update-oidc github --location global --workload-identity-pool github \
+    --attribute-condition "$COND"
+else
   g iam workload-identity-pools providers create-oidc github --location global --workload-identity-pool github \
     --issuer-uri https://token.actions.githubusercontent.com \
     --attribute-mapping google.subject=assertion.sub,attribute.repository=assertion.repository \
-    --attribute-condition "assertion.repository=='$REPO' && assertion.ref=='refs/heads/main'"
+    --attribute-condition "$COND"
+fi
 POOL=projects/$NUM/locations/global/workloadIdentityPools/github
 g iam service-accounts add-iam-policy-binding "$DEPLOY_SA" --role roles/iam.workloadIdentityUser \
   --member "principalSet://iam.googleapis.com/$POOL/attribute.repository/$REPO" >/dev/null
