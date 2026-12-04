@@ -1,5 +1,7 @@
 name: pr
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]  # edited: a release PR body gets its tested sha after opening
 
 jobs:
   gate:
