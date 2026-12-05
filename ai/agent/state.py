@@ -25,6 +25,17 @@ _REQUEST = """SELECT r.id, r.sender, r.x_km, r.y_km, r.location_note, r.casualti
                      (SELECT COUNT(*) FROM flights f
                        WHERE f.status = 'lost' AND f.dest_x_km = r.x_km AND f.dest_y_km = r.y_km) AS lost_flights
               FROM requests r JOIN v_request_state s ON s.request_id = r.id"""
+_SKIPPED = """EXISTS (SELECT 1 FROM events e
+                       WHERE e.request_id = r.id AND e.type = 'proposal_rejected'
+                         AND json_extract(e.payload, '$.reason_tag') = 'skip'
+                         AND e.at > ?
+                         AND NOT EXISTS (SELECT 1 FROM events u  -- by id: times tie within a second
+                                          WHERE u.request_id = r.id AND u.type IN ('request_updated', 'request_released', 'skip_cleared')
+                                            AND u.id > e.id))"""
+
+
+def _skip_start(now: datetime) -> str:
+    return (now - timedelta(minutes=SKIP_MINUTES)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _row(db, r, params: dict, now: datetime) -> dict:
@@ -69,16 +80,10 @@ def queue(db, now: datetime | None = None) -> list[dict]:
     rule(params, "tie_break", "older_first")
     requests = db.execute(
         _REQUEST
-        + """ WHERE s.state IN ('open', 'in_progress') AND NOT s.held AND s.planned_need > 0 AND r.x_km IS NOT NULL
-             AND NOT EXISTS (SELECT 1 FROM events e
-                              WHERE e.request_id = r.id AND e.type = 'proposal_rejected'
-                                AND json_extract(e.payload, '$.reason_tag') = 'skip'
-                                AND e.at > ?
-                                AND NOT EXISTS (SELECT 1 FROM events u  -- by id: times tie within a second
-                                                 WHERE u.request_id = r.id AND u.type = 'request_updated'
-                                                   AND u.id > e.id))
+        + f""" WHERE s.state IN ('open', 'in_progress') AND NOT s.held AND s.planned_need > 0 AND r.x_km IS NOT NULL
+             AND NOT {_SKIPPED}
            ORDER BY r.received_at, r.id""",
-        ((now - timedelta(minutes=SKIP_MINUTES)).strftime("%Y-%m-%dT%H:%M:%SZ"),),
+        (_skip_start(now),),
     ).fetchall()
     rows = [_row(db, r, params, now) for r in requests]
     return sorted(rows, key=lambda request: -request["score"]["total"])  # stable: equal scores stay older first
@@ -88,6 +93,12 @@ def request(db, request_id: str, now: datetime | None = None) -> dict:
     """One request as queue() shows it, also when it is not in the queue (held, skipped, nothing left to send)."""
     now = (now or datetime.now(UTC)).astimezone(UTC)
     return _row(db, _one(db, _REQUEST + " WHERE r.id = ?", request_id, "request"), _params(db), now)
+
+
+def skipped(db, request_id: str) -> bool:
+    """Whether "Skip for now" still hides this existing request from the queue."""
+    sql = f"SELECT {_SKIPPED} FROM requests r WHERE r.id = ?"
+    return bool(db.execute(sql, (_skip_start(datetime.now(UTC)), request_id)).fetchone()[0])
 
 
 def history(db, request_ids: list[str], last: int = 3) -> dict[str, list[dict]]:

@@ -35,7 +35,10 @@ def card(request: dict, proposal: dict, result: dict, on_hand: dict, attempt: st
     left = ", ".join(f"{n} {sku}" for sku, n in left.items() if n > 0)
     sender = plain(request["sender"] or "unknown sender")
     send = ", ".join(f"{qty} {sku}" for sku, qty in load.items())
-    send += f"   (partial, left for later: {left})" if left else "   (all that is still needed)"
+    if not any(i["still_needed"] for i in request["items"]):
+        send += "   (nothing of this request is still needed)"
+    else:
+        send += f"   (partial, left for later: {left})" if left else "   (all that is still needed)"
     lines = [
         f"NEXT DELIVERY   request {request['request_id']} → {sender}        attempt {attempt} · queue place {place}",
         f"Send:      {send}",
@@ -51,8 +54,8 @@ def card(request: dict, proposal: dict, result: dict, on_hand: dict, attempt: st
         )
     else:
         lines.append("Why:       nothing of this request is still needed")
-    checks = [check_line(c) for c in result["checks"]]
-    lines += ["Checks:    " + " · ".join(checks[:3]), "           " + " · ".join(checks[3:])]
+    first, *rest = [check_line(c) for c in result["checks"]]
+    lines += ["Checks:    " + first, *("           " + line for line in rest)]
     if request["lost_flights"]:
         limit = " (loss limit reached)" if request["loss_limit_reached"] else ""
         lines.append(f"Warning:   {request['lost_flights']} flights lost to this place{limit}")

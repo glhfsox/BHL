@@ -31,7 +31,7 @@ from .round import State
 COMMANDS = {
     "next": "Propose the next delivery: up to three proposals, you approve or reject each",
     "outcome": "List unfinished flights, or report one: /outcome F-7 delivered|lost|returned [cause]",
-    "release": "Put a held request back in the queue: /release R-12",
+    "release": "Put a held or skipped request back in the queue: /release R-12",
     "drone": "Bring a drone back or take it out: /drone D-3 ready|maintenance [reason]",
     "cancel": "Drop the round that waits for your reason",
 }
@@ -75,8 +75,8 @@ class DispatchAgent(Agent):
         commands = [AvailableCommand(name=name, description=text) for name, text in COMMANDS.items()]
         await self._conn.session_update(session_id=session_id, update=AvailableCommandsUpdate(available_commands=commands))
 
-    async def _ask(self, session_id: str, title: str) -> str | None:
-        """The permission dialog with the five options; None when it was cancelled."""
+    async def _ask(self, session_id: str, title: str):
+        """The permission dialog with the five options: (option id or None when cancelled, done(ok) for an approval)."""
         call_id = uuid4().hex
         await self._conn.session_update(
             session_id=session_id,
@@ -91,11 +91,14 @@ class DispatchAgent(Agent):
             ],
         )
         choice = answer.outcome.option_id if isinstance(answer.outcome, AllowedOutcome) else None
-        await self._conn.session_update(
-            session_id=session_id,
-            update=ToolCallProgress(tool_call_id=call_id, status="completed" if choice == "approve" else "failed"),
-        )
-        return choice
+
+        async def done(ok: bool) -> None:  # an approval is complete only once the store has created the flight
+            status = "completed" if ok else "failed"
+            await self._conn.session_update(session_id=session_id, update=ToolCallProgress(tool_call_id=call_id, status=status))
+
+        if choice != "approve":
+            await done(False)
+        return choice, done
 
     async def prompt(self, session_id: str, prompt: list[Any], **kwargs: Any) -> PromptResponse:
         text = " ".join(block.text for block in prompt if getattr(block, "type", "") == "text").strip()

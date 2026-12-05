@@ -13,15 +13,16 @@ One `/next` of the operator is a **round**: up to three proposals, each approved
 | `proposal_refused` | the operator approved, but the store refused the flight (the state changed while the card was open); costs no attempt | the proposed request | as `proposal_made`, plus `{refusal, detail}`: the store's reason tag and its text, e.g. `drone_not_ready`, `D-1 is in_flight` |
 | `proposal_rejected` | the operator rejected the proposal | the proposed request | `{round_id, attempt, proposal, reason_tag, reason_text}` |
 | `round_ended` | the round is over | — | `{round_id, state}` |
+| `skip_cleared` | `/release` of a request that is not held but skipped: the skip no longer hides it | the request | `{}` |
 
 - `attempt`: 1, 2 or 3 inside the round.
 - `proposal`: `{request_id, drone_id, spool_type_id, items: {sku: quantity}}`.
 - `score`: `{total, terms: [{term, points, kb_ref, amount?}]}`, the urgency of the request at that moment; `null` when nothing of the request was still needed.
 - `checks`: seven rows, always in this order: `weight`, `battery`, `fiber` (`{check, ok, used, limit, unit, kb_ref}`), `stock` (`short: {sku or spool type: on hand}`), `need` (`over: {sku: still needed}`), `drone` (`status`), `request` (`state`, `held`). A failed check (`ok: false`) does not block the proposal: the operator sees it and decides. The store refuses on stock, need, drone and request; it does **not** check weight, battery or fiber, so a flight may exist whose `proposal_approved` holds a failed check.
-- `reason_tag`: `skip` (the request is hidden from the agent's queue for 10 minutes or until a later `request_updated`), `drone_unavailable` (followed by the store's `drone_unavailable` event), `hold` (followed by `request_held`), `other` (`reason_text` holds the operator's words; empty for the other tags). The rejection is written first; when the store then refuses the hold or the status change, the rejection stays and no store event follows.
+- `reason_tag`: `skip` (the request is hidden from the agent's queue for 10 minutes or until a later `request_updated`, `request_released` or `skip_cleared`), `drone_unavailable` (followed by the store's `drone_unavailable` event), `hold` (followed by `request_held`), `other` (`reason_text` holds the operator's words; empty for the other tags). The rejection is written first; when the store then refuses the hold or the status change, the rejection stays and no store event follows.
 - `state` of `round_ended`: `approved`, `exhausted` (three rejections), `nothing_to_propose`, `failed` (two unusable proposals in a row, or the model could not be asked: Ollama down or not answering within 120 s, or the queue too big for its window), `cancelled`. A `round_started` without a `round_ended` means the agent stopped mid-round.
 
-The operator's commands write only store events: `/outcome F-7 lost fiber_break` → `flight_report` (source `operator`), `/release R-12` → `request_released`, `/drone D-3 ready` → `drone_ready` / `drone_unavailable`.
+The operator's commands write store events, and one of ours: `/outcome F-7 lost fiber_break` → `flight_report` (source `operator`), `/release R-12` → `request_released` when it is held, else `skip_cleared` when it is skipped (neither: nothing is written), `/drone D-3 ready` → `drone_ready` / `drone_unavailable`.
 
 ## Example: one round, first proposal rejected, second approved
 

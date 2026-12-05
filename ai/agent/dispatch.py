@@ -1,8 +1,9 @@
 """One /next round and the operator's commands, on the shared store (contracts/data/store.md).
 
 No ACP here. The caller gives three functions: compose(db, round) returns the next proposal or None (the model, or a
-list from a file in tests), ask(title) returns the operator's option id or None when the dialog was
-cancelled, say(text) writes to the chat. Events this module appends: contracts/ai/events.md.
+list from a file in tests), ask(title) returns the operator's option id (None when the dialog was cancelled) and
+done(ok), awaited once an approval was carried out or refused, say(text) writes to the chat. Events this module
+appends: contracts/ai/events.md.
 """
 
 import json
@@ -99,8 +100,9 @@ async def play(db, round: Round, compose, ask, say) -> None:
         title = f"Send to {plain(request['sender'] or rid)} with {proposal['drone_id']}"
         if bad := failed(result):
             title += f" — {len(bad)} checks FAILED: {', '.join(bad)}"
-        choice = await ask(title)
+        choice, done = await ask(title)
         if choice == "approve":
+            flight = None
             try:
                 flight = store.approve_flight(
                     db, rid, proposal["drone_id"], proposal["spool_type_id"], proposal["items"], payload=facts
@@ -111,6 +113,8 @@ async def play(db, round: Round, compose, ask, say) -> None:
                 await say(f"The store refused this flight ({refusal}). It costs no attempt.")
                 round.refused(f"The store refused {json.dumps(proposal)}: {refusal}")
                 continue
+            finally:
+                await done(flight is not None)
             round.approve()
             await say(f"Approved: flight {flight} created.")
         elif choice in OPTIONS:
@@ -195,7 +199,15 @@ def outcome(db, arg: str) -> str:
 def release(db, arg: str) -> str:
     if not arg:
         return "Usage: /release R-12"
-    store.release_request(db, arg)
+    try:
+        store.release_request(db, arg)
+    except store.Refused as refusal:
+        if refusal.reason != "not_held":
+            raise
+        if not state.skipped(db, arg):
+            return f"{arg} is neither held nor skipped: nothing to release."
+        store.append_event(db, "skip_cleared", request_id=arg)
+        return f"{arg} is no longer skipped."
     return f"{arg} is back in the queue."
 
 

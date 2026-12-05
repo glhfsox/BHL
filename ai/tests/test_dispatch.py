@@ -18,7 +18,10 @@ class Operator:
     async def ask(self, title: str):
         self.asked.append(title)
         choice = self.choices.pop(0)
-        return choice() if callable(choice) else choice
+        return (choice() if callable(choice) else choice), self.done
+
+    async def done(self, ok: bool) -> None:
+        pass
 
     async def say(self, text: str) -> None:
         self.said.append(text)
@@ -252,7 +255,6 @@ def test_outcome_delivered_closes_the_request(db) -> None:
     [
         (dispatch.outcome, "F-9 lost", "unknown_flight"),
         (dispatch.outcome, "F-1 vanished", "bad_outcome"),
-        (dispatch.release, "R-1", "not_held"),
         (dispatch.release, "R-9", "unknown_request"),
         (dispatch.drone, "D-1 ready", "no_change"),
         (dispatch.drone, "D-9 ready", "unknown_drone"),
@@ -278,6 +280,23 @@ def test_release_and_drone_undo_the_buttons(db) -> None:
     assert dispatch.release(db, "R-1") == "R-1 is back in the queue."
     assert dispatch.drone(db, "D-2 ready") == "D-2 is now ready."
     assert not state.request(db, "R-1")["held"] and len(state.drones(db)) == 3
+
+
+def test_release_brings_back_a_skipped_request(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    play(db, Operator("skip"), proposal(tourniquet=2))
+    assert state.queue(db) == [] and state.skipped(db, "R-1")
+    assert dispatch.release(db, "R-1") == "R-1 is no longer skipped."
+    assert [r["request_id"] for r in state.queue(db)] == ["R-1"] and events(db, "skip_cleared") == [("skip_cleared", {})]
+    assert dispatch.release(db, "R-1") == "R-1 is neither held nor skipped: nothing to release."
+
+
+def test_release_of_a_held_request_also_ends_its_skip(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    play(db, Operator("skip", "hold"), proposal(tourniquet=2), proposal(drone="D-2", tourniquet=2))
+    assert state.request(db, "R-1")["held"] and state.skipped(db, "R-1")
+    assert dispatch.release(db, "R-1") == "R-1 is back in the queue."
+    assert [r["request_id"] for r in state.queue(db)] == ["R-1"]
 
 
 def test_a_model_that_cannot_be_asked_ends_the_round_as_failed(db) -> None:

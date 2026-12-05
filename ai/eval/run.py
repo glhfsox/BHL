@@ -59,7 +59,10 @@ async def play(compose, requests: list, choices: list, reason) -> tuple[list, li
             store.save_request(db, request)
 
         async def ask(title: str):
-            return choices.pop(0) if choices else None
+            return (choices.pop(0) if choices else None), done
+
+        async def done(ok: bool) -> None:
+            pass
 
         async def say(text: str) -> None:
             pass
