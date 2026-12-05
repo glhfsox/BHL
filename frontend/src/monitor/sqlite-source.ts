@@ -12,13 +12,21 @@ import type {
   AuditKind,
   Flight,
   FlightStatus,
-  GridLocation,
+  InboxBacklog,
+  InboxRow,
   ItemDef,
+  ItemNeed,
+  Landmark,
+  MapFrame,
+  RequestLocation,
+  RequestMessage,
   RequestStatus,
   ResupplyRequest,
   Snapshot,
   SnapshotResult,
+  UnclearItem,
 } from "./types";
+import { INBOX_ROW_LIMIT } from "./types";
 
 const DEFAULT_DB_PATH = "data/var/bhl.db";
 const CHANNEL = "Radio net log";
@@ -109,16 +117,20 @@ function itemDef(sku: string, name: string | null, unit: string | null): ItemDef
 
 // --- requests ------------------------------------------------------------------------
 
-function toLocation(x: unknown, y: unknown, note: unknown): GridLocation | null {
-  const xs = num(x);
-  const ys = num(y);
-  if (xs === null || ys === null) return null;
+function toLocation(
+  x: unknown,
+  y: unknown,
+  note: unknown,
+  source: unknown,
+): RequestLocation | null {
+  const xKm = num(x);
+  const yKm = num(y);
+  if (xKm === null || yKm === null) return null;
   return {
-    easting: Math.floor(xs),
-    northing: Math.floor(ys),
-    dx: xs - Math.floor(xs),
-    dy: ys - Math.floor(ys),
-    label: str(note) ?? `${xs.toFixed(1)}, ${ys.toFixed(1)} km`,
+    xKm,
+    yKm,
+    label: str(note) ?? `${xKm.toFixed(1)}, ${yKm.toFixed(1)} km`,
+    source: source === "operator" ? "operator" : null,
   };
 }
 
@@ -178,6 +190,14 @@ function readRequests(db: DatabaseSync, flights: Flight[]): ResupplyRequest[] {
     tryAll(db, "SELECT request_id, sku, quote, question FROM request_unclear_items ORDER BY rowid"),
     "request_id",
   );
+  const needRows = groupBy(
+    tryAll(
+      db,
+      `SELECT request_id, sku, requested, delivered, in_flight, confirmed_need, planned_need
+       FROM v_item_needs`,
+    ),
+    "request_id",
+  );
   const messages = groupBy(
     tryAll(
       db,
@@ -188,7 +208,7 @@ function readRequests(db: DatabaseSync, flights: Flight[]): ResupplyRequest[] {
   );
   const flightCount = new Map<string, number>();
   for (const f of flights) {
-    if (f.status === "in_flight" || f.status === "overdue") {
+    if (f.status === "approved" || f.status === "in_flight" || f.status === "overdue") {
       flightCount.set(f.requestId, (flightCount.get(f.requestId) ?? 0) + 1);
     }
   }
@@ -198,8 +218,22 @@ function readRequests(db: DatabaseSync, flights: Flight[]): ResupplyRequest[] {
     const status = String(r.state) as RequestStatus;
     const receivedAt = iso(r.received_at);
     const rawItems = items.get(id) ?? [];
-    const location = toLocation(r.x_km, r.y_km, r.location_note);
-    const firstUnclear = unclear.get(id)?.[0];
+    const location = toLocation(r.x_km, r.y_km, r.location_note, r["location_source"]);
+    const rawUnclear = unclear.get(id) ?? [];
+    const firstUnclear = rawUnclear[0];
+    const unclearItems: UnclearItem[] = rawUnclear.map((u) => ({
+      ...def(String(u.sku)),
+      quote: String(u.quote ?? ""),
+      question: String(u.question ?? ""),
+    }));
+    const needs: ItemNeed[] = (needRows.get(id) ?? []).map((n) => ({
+      key: String(n.sku),
+      requested: Number(n.requested),
+      delivered: Number(n.delivered),
+      inFlight: Number(n.in_flight),
+      confirmedNeed: Number(n.confirmed_need),
+      plannedNeed: Number(n.planned_need),
+    }));
     const clarificationText = str(r.clarification);
 
     const evidence: ResupplyRequest["evidence"] = [
@@ -227,15 +261,18 @@ function readRequests(db: DatabaseSync, flights: Flight[]): ResupplyRequest[] {
       });
     }
 
-    const msg = messages.get(id)?.[0];
-    const message = msg
-      ? {
-          id: `M-${msg.id}`,
-          receivedAt: iso(msg.received_at),
-          channel: CHANNEL,
-          text: String(msg.text ?? ""),
-        }
-      : { id: "", receivedAt, channel: CHANNEL, text: str(r.sender_quote) ?? "" };
+    const requestMessages: RequestMessage[] = (messages.get(id) ?? []).map((m) => ({
+      id: `M-${m.id}`,
+      receivedAt: iso(m.received_at),
+      channel: CHANNEL,
+      text: String(m.text ?? ""),
+    }));
+    const message = requestMessages[0] ?? {
+      id: "",
+      receivedAt,
+      channel: CHANNEL,
+      text: str(r.sender_quote) ?? "",
+    };
 
     const request: ResupplyRequest = {
       id,
@@ -243,8 +280,13 @@ function readRequests(db: DatabaseSync, flights: Flight[]): ResupplyRequest[] {
       status,
       receivedAt,
       message,
+      messages: requestMessages,
       location,
       items: rawItems.map((i) => ({ ...def(String(i.sku)), requested: Number(i.requested) })),
+      needs,
+      unclearItems,
+      held: Boolean(r.held),
+      heldReason: r.held ? str(r.held_reason) : null,
       evidence,
       stateNote: stateNote(
         status,
@@ -270,13 +312,15 @@ function readRequests(db: DatabaseSync, flights: Flight[]): ResupplyRequest[] {
 
 // --- flights -------------------------------------------------------------------------
 
+// One to one with flights.status: approved (not launched) and returned (came back with its
+// cargo, nothing dropped) stay distinct from in_flight and delivered.
 const FLIGHT_STATUS: Record<string, FlightStatus> = {
-  approved: "in_flight",
+  approved: "approved",
   in_flight: "in_flight",
   overdue: "overdue",
   delivered: "delivered",
+  returned: "returned",
   lost: "lost",
-  returned: "delivered", // came back with its cargo: nothing dropped
 };
 
 function readFlights(db: DatabaseSync): Flight[] {
@@ -303,6 +347,11 @@ function readFlights(db: DatabaseSync): Flight[] {
     return {
       id,
       requestId: String(f.request_id),
+      droneId: str(f.drone_id),
+      destination:
+        num(f.dest_x_km) !== null && num(f.dest_y_km) !== null
+          ? { xKm: Number(f.dest_x_km), yKm: Number(f.dest_y_km) }
+          : null,
       status: FLIGHT_STATUS[raw] ?? "in_flight",
       approvedAt,
       launchedAt,
@@ -446,6 +495,53 @@ function readAudit(db: DatabaseSync): AuditEvent[] {
 
 // --- public API ----------------------------------------------------------------------
 
+function readMap(db: DatabaseSync): MapFrame {
+  const params = new Map(
+    tryAll(db, "SELECT key, value_num FROM kb_params WHERE key IN ('post_x_km', 'post_y_km')").map(
+      (r) => [String(r.key), num(r.value_num)] as const,
+    ),
+  );
+  const landmarks: Landmark[] = tryAll(
+    db,
+    "SELECT name, x_km, y_km, note FROM landmarks ORDER BY name",
+  ).map((r) => ({
+    name: String(r.name),
+    xKm: Number(r.x_km),
+    yKm: Number(r.y_km),
+    note: str(r.note),
+  }));
+  return {
+    post: { xKm: params.get("post_x_km") ?? 0, yKm: params.get("post_y_km") ?? 0 },
+    landmarks,
+  };
+}
+
+function readInbox(db: DatabaseSync): InboxBacklog {
+  const side = (status: "pending" | "failed") => {
+    const count = tryAll(db, `SELECT COUNT(*) AS n FROM inbox WHERE status = '${status}'`)[0];
+    const rows: InboxRow[] = tryAll(
+      db,
+      `SELECT id, text, received_at, attempts, error FROM inbox
+       WHERE status = '${status}' ORDER BY id LIMIT ${INBOX_ROW_LIMIT}`,
+    ).map((row) => ({
+      id: Number(row.id),
+      text: String(row.text ?? ""),
+      receivedAt: iso(row.received_at),
+      attempts: Number(row.attempts ?? 0),
+      error: str(row.error),
+    }));
+    return { count: Number(count?.n ?? 0), rows };
+  };
+  const pending = side("pending");
+  const failed = side("failed");
+  return {
+    pendingCount: pending.count,
+    failedCount: failed.count,
+    pending: pending.rows,
+    failed: failed.rows,
+  };
+}
+
 /** Pure mapping of an open store connection onto a snapshot (used by tests too). */
 export function readSnapshot(db: DatabaseSync): Snapshot {
   const flights = readFlights(db);
@@ -458,6 +554,8 @@ export function readSnapshot(db: DatabaseSync): Snapshot {
     requests: readRequests(db, flights),
     flights,
     audit: readAudit(db),
+    map: readMap(db),
+    inbox: readInbox(db),
     ...(failedMessages.length
       ? {
           failedInbox: {
@@ -493,7 +591,14 @@ export function createSqliteSource(path: string = resolveDbPath()): SnapshotSour
       } catch (err) {
         const now = new Date().toISOString();
         return {
-          snapshot: last ?? { takenAt: now, requests: [], flights: [], audit: [] },
+          snapshot: last ?? {
+            takenAt: now,
+            requests: [],
+            flights: [],
+            audit: [],
+            map: { post: { xKm: 0, yKm: 0 }, landmarks: [] },
+            inbox: { pendingCount: 0, failedCount: 0, pending: [], failed: [] },
+          },
           freshness: {
             state: "stale",
             lastAttemptAt: now,

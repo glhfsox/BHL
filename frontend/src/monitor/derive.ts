@@ -22,8 +22,11 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
 };
 
 export const FLIGHT_STATUS_LABEL: Record<FlightStatus, string> = {
+  approved: "Approved · not launched",
   in_flight: "In flight",
   delivered: "Delivered",
+  // The drone came back with its cargo: nothing was dropped.
+  returned: "Returned · nothing delivered",
   // Overdue is not an outcome: the label keeps it visibly unresolved.
   overdue: "Overdue · awaiting report",
   lost: "Lost",
@@ -39,26 +42,28 @@ export interface ItemBreakdown {
   requested: number;
   delivered: number;
   inFlight: number;
+  /** Still to be planned: requested - delivered - in flight (v_item_needs.planned_need). */
   needed: number;
+  /** Still needed if what is in the air is lost (v_item_needs.confirmed_need). */
+  confirmedNeed: number;
 }
 
 /**
- * Delivered counts only what a Delivered flight's report says was dropped.
- * In flight counts what is loaded on flights with no final report (in flight or overdue).
- * A lost flight counts as neither, so its load is needed again.
+ * Reads the request's per item needs, which come from the store's v_item_needs. Nothing is
+ * recomputed here, so the dashboard cannot disagree with the agent. An item without a row
+ * is shown as fully needed.
  */
-export function itemBreakdown(request: ResupplyRequest, flights: Flight[]): ItemBreakdown[] {
-  const own = flights.filter((flight) => flight.requestId === request.id);
+export function itemBreakdown(request: ResupplyRequest, _flights?: Flight[]): ItemBreakdown[] {
   return request.items.map((item) => {
-    let delivered = 0;
-    let inFlight = 0;
-    for (const flight of own) {
-      if (flight.status === "delivered") delivered += flight.reported?.[item.key] ?? 0;
-      else if (flight.status === "in_flight" || flight.status === "overdue")
-        inFlight += flight.loaded[item.key] ?? 0;
-    }
-    const needed = Math.max(0, item.requested - delivered - inFlight);
-    return { item, requested: item.requested, delivered, inFlight, needed };
+    const need = request.needs.find((n) => n.key === item.key);
+    return {
+      item,
+      requested: item.requested,
+      delivered: need?.delivered ?? 0,
+      inFlight: need?.inFlight ?? 0,
+      needed: need?.plannedNeed ?? item.requested,
+      confirmedNeed: need?.confirmedNeed ?? item.requested,
+    };
   });
 }
 
@@ -79,19 +84,32 @@ export function summarizeQuantities(items: ItemDef[], quantities: Record<string,
     .join(", ");
 }
 
-export type Attention = "overdue" | "lost" | null;
+export type Attention = "overdue" | "lost" | "returned" | null;
 
+const LIVE_FLIGHT: readonly FlightStatus[] = ["approved", "in_flight", "overdue"];
+
+/**
+ * Overdue wins. A lost or returned flight needs attention while the request is not closed
+ * and no flight is currently approved or in the air for it.
+ */
 export function attentionFor(request: ResupplyRequest, flights: Flight[]): Attention {
-  if (flights.some((flight) => flight.requestId === request.id && flight.status === "overdue"))
-    return "overdue";
+  const own = flights.filter((flight) => flight.requestId === request.id);
+  if (own.some((flight) => flight.status === "overdue")) return "overdue";
   if (request.reopened) return "lost";
+  if (request.status === "closed" || own.some((flight) => LIVE_FLIGHT.includes(flight.status)))
+    return null;
+  if (own.some((flight) => flight.status === "lost")) return "lost";
+  if (own.some((flight) => flight.status === "returned")) return "returned";
   return null;
 }
 
 export function statusText(request: ResupplyRequest, attention: Attention, long = false): string {
   const base = STATUS_LABEL[request.status];
   if (attention === "overdue") return `${base} · ${long ? "flight report overdue" : "overdue"}`;
-  if (attention === "lost") return `${base} · ${long ? "reopened after lost flight" : "reopened"}`;
+  if (attention === "lost")
+    return `${base} · ${long ? "reopened after lost flight" : "lost flight"}`;
+  if (attention === "returned")
+    return `${base} · ${long ? "flight returned without delivering" : "returned"}`;
   return base;
 }
 

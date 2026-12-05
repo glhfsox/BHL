@@ -54,8 +54,10 @@ export function statusTextClass(status: RequestStatus, attention: Attention): st
 }
 
 export const FLIGHT_STATUS_COLOR: Record<FlightStatus, string> = {
+  approved: "text-muted-foreground",
   in_flight: "text-info",
   delivered: "text-foreground",
+  returned: "text-muted-foreground",
   overdue: "text-destructive",
   lost: "text-destructive",
 };
@@ -75,4 +77,19 @@ export function PanelHeader({ title, children }: { title: string; children?: Rea
 
 export function SectionTitle({ children }: { children: ReactNode }) {
   return <h3 className="mb-1.5 text-sm font-semibold text-foreground">{children}</h3>;
+}
+
+/** Marks a request on hold (hold_request); the reason is the tooltip and the screen reader text. */
+export function HeldBadge({ reason, className }: { reason: string | null; className?: string }) {
+  return (
+    <span
+      title={reason ?? "On hold"}
+      className={cn(
+        "shrink-0 rounded-[3px] border border-warning px-1 text-[10px] font-semibold tracking-[0.04em] text-warning uppercase",
+        className,
+      )}
+    >
+      Held<span className="sr-only">{reason ? `: ${reason}` : ""}</span>
+    </span>
+  );
 }

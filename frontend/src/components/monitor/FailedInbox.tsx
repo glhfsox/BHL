@@ -240,3 +240,45 @@ export function FailedInbox({
     </section>
   );
 }
+
+/** Intake backlog: how many inbox rows wait for the agent or failed, and the waiting ones. */
+export function IntakeBacklog({ inbox }: { inbox: Snapshot["inbox"] }) {
+  if (inbox.pendingCount === 0 && inbox.failedCount === 0) return null;
+  return (
+    <section aria-label="Intake backlog" className="border-b border-border bg-card px-4 py-2">
+      <p className="flex flex-wrap gap-x-4 font-semibold">
+        <span>Intake backlog</span>
+        <span>
+          Pending <span data-testid="pending-count">{inbox.pendingCount}</span>
+        </span>
+        <span className={inbox.failedCount > 0 ? "text-destructive" : undefined}>
+          Failed <span data-testid="failed-count">{inbox.failedCount}</span>
+        </span>
+      </p>
+      {inbox.pending.length > 0 && (
+        <details className="mt-1">
+          <summary className="w-fit cursor-pointer text-muted-foreground">
+            Show pending messages
+          </summary>
+          <ul aria-label="Pending inbox messages" className="mt-1 flex flex-col gap-1">
+            {inbox.pending.map((row) => (
+              <li key={row.id} className="border-b border-border/60 pb-1">
+                <span className="text-[11px] text-muted-foreground">
+                  #{row.id} � {formatTime(row.receivedAt)}
+                  {row.attempts > 0 ? ` � ${row.attempts} tries` : ""}
+                  {row.error ? ` � ${row.error}` : ""}
+                </span>
+                <p>{row.text}</p>
+              </li>
+            ))}
+          </ul>
+          {inbox.pendingCount > inbox.pending.length && (
+            <p className="text-[11px] text-muted-foreground">
+              Showing {inbox.pending.length} of {inbox.pendingCount}.
+            </p>
+          )}
+        </details>
+      )}
+    </section>
+  );
+}

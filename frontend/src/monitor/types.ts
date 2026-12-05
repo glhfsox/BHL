@@ -1,5 +1,6 @@
 export type RequestStatus = "open" | "in_progress" | "needs_clarification" | "closed";
-export type FlightStatus = "in_flight" | "delivered" | "overdue" | "lost";
+/** Exactly the store's flights.status values (contracts/data/store.md). */
+export type FlightStatus = "approved" | "in_flight" | "overdue" | "delivered" | "returned" | "lost";
 export type AuditKind =
   "message" | "request" | "clarification" | "decision" | "flight" | "report" | "status";
 
@@ -15,14 +16,53 @@ export interface RequestedItem extends ItemDef {
   requested: number;
 }
 
-export interface GridLocation {
-  /** Kilometre grid square (south-west corner) on the fictional grid. */
-  easting: number;
-  northing: number;
-  /** Position inside the square, 0–1 from its south-west corner. */
-  dx: number;
-  dy: number;
+/** Kilometres on the store's local grid: the post is at (map.post), x east, y north, may be negative. */
+export interface RequestLocation {
+  xKm: number;
+  yKm: number;
+  /** The sender's own words for the place, else "x, y km". */
   label: string;
+  /** Who set the position ("operator" for a manual save), null when intake read it. */
+  source: "operator" | null;
+}
+
+export interface Landmark {
+  name: string;
+  xKm: number;
+  yKm: number;
+  note: string | null;
+}
+
+export interface MapFrame {
+  /** The depot / post (kb_params.post_x_km, post_y_km), the origin of the grid. */
+  post: { xKm: number; yKm: number };
+  landmarks: Landmark[];
+}
+
+/** One row of the store's v_item_needs, keyed like the request's items. */
+export interface ItemNeed {
+  key: string;
+  requested: number;
+  delivered: number;
+  /** Loaded on approved, in_flight and overdue flights. */
+  inFlight: number;
+  /** requested - delivered: still needed if everything in the air is lost. */
+  confirmedNeed: number;
+  /** requested - delivered - in flight: still to be planned. */
+  plannedNeed: number;
+}
+
+/** An item named without a quantity (request_unclear_items); never counted in needs. */
+export interface UnclearItem extends ItemDef {
+  quote: string;
+  question: string;
+}
+
+export interface RequestMessage {
+  id: string;
+  receivedAt: string;
+  channel: string;
+  text: string;
 }
 
 export interface EvidenceField {
@@ -38,9 +78,19 @@ export interface ResupplyRequest {
   sender: string;
   status: RequestStatus;
   receivedAt: string;
-  message: { id: string; receivedAt: string; channel: string; text: string };
-  location: GridLocation | null;
+  /** The first message (or a stand-in made from the sender's quote); `messages[0]` when any. */
+  message: RequestMessage;
+  /** Every message linked to the request, oldest first: repeats and corrections included. */
+  messages: RequestMessage[];
+  location: RequestLocation | null;
   items: RequestedItem[];
+  /** Per item amounts from v_item_needs (fixture: same rules). Components never recompute them. */
+  needs: ItemNeed[];
+  /** Items still waiting for a quantity, all of them. */
+  unclearItems: UnclearItem[];
+  /** On hold (hold_request): a state of its own, separate from `status`. */
+  held: boolean;
+  heldReason: string | null;
   evidence: EvidenceField[];
   /** The agent's own one-line explanation of the current state. */
   stateNote: string;
@@ -51,6 +101,9 @@ export interface ResupplyRequest {
 export interface Flight {
   id: string;
   requestId: string;
+  droneId: string | null;
+  /** Destination on the store grid, null when unknown. */
+  destination: { xKm: number; yKm: number } | null;
   status: FlightStatus;
   approvedAt: string;
   launchedAt: string;
@@ -73,11 +126,32 @@ export interface AuditEvent {
   hash: string;
 }
 
+export interface InboxRow {
+  id: number;
+  text: string;
+  receivedAt: string;
+  attempts: number;
+  error: string | null;
+}
+
+/** Intake backlog: rows the agent has not turned into a request yet. */
+export interface InboxBacklog {
+  pendingCount: number;
+  failedCount: number;
+  /** Oldest first, at most INBOX_ROW_LIMIT rows each; the counts are totals. */
+  pending: InboxRow[];
+  failed: InboxRow[];
+}
+
+export const INBOX_ROW_LIMIT = 50;
+
 export interface Snapshot {
   takenAt: string;
   requests: ResupplyRequest[];
   flights: Flight[];
   audit: AuditEvent[];
+  map: MapFrame;
+  inbox: InboxBacklog;
   failedInbox?: {
     messages: { id: number; text: string; error: string | null; receivedAt: string }[];
     catalog: ItemDef[];

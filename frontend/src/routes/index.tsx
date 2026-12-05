@@ -6,15 +6,14 @@ import {
 } from "@tanstack/react-router";
 
 import { AttentionHeader, MapCorner } from "@/components/monitor/MapOverlays";
-import { FailedInbox } from "@/components/monitor/FailedInbox";
+import { FailedInbox, IntakeBacklog } from "@/components/monitor/FailedInbox";
 import { StaleBanner } from "@/components/monitor/MonitorHeader";
 import { NavRail } from "@/components/monitor/NavRail";
 import { RecordsTabs, type RecordsTab } from "@/components/monitor/RecordsTabs";
 import { RequestDetails } from "@/components/monitor/RequestDetails";
 import { RequestGrid } from "@/components/monitor/RequestGrid";
-import { RequestQueue } from "@/components/monitor/RequestQueue";
+import { QUEUE_FILTER_VALUES, RequestQueue } from "@/components/monitor/RequestQueue";
 import { scrollToSection } from "@/lib/scroll";
-import { REQUEST_STATUSES } from "@/monitor/derive";
 import { snapshotQueryOptions, toDemoState } from "@/monitor/source";
 
 // Everything a reviewer can change lives in the URL, so a view can be shared or reloaded.
@@ -100,9 +99,7 @@ function Monitor() {
   const selected =
     snapshot.requests.find((request) => request.id === search.req) ?? snapshot.requests[0];
 
-  const statusFilter = REQUEST_STATUSES.some((status) => status === search.status)
-    ? search.status
-    : "all";
+  const statusFilter = QUEUE_FILTER_VALUES.includes(search.status) ? search.status : "all";
   const tab: RecordsTab | null =
     search.tab === "audit" || search.tab === "flights" ? search.tab : null;
 
@@ -144,6 +141,7 @@ function Monitor() {
             queryClient.invalidateQueries({ queryKey: snapshotQueryOptions(demoState).queryKey })
           }
         />
+        <IntakeBacklog inbox={snapshot.inbox} />
         {!selected ? (
           <p className="p-4 text-muted-foreground">This snapshot holds no requests.</p>
         ) : (
@@ -174,6 +172,7 @@ function Monitor() {
                 <RequestGrid
                   requests={snapshot.requests}
                   flights={snapshot.flights}
+                  map={snapshot.map}
                   selectedId={selected.id}
                   onSelect={(id) => select(id, true)}
                 />

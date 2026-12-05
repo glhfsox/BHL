@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import {
   FLIGHT_STATUS_COLOR,
+  HeldBadge,
   PanelHeader,
   linkClass,
   SectionTitle,
@@ -49,6 +50,10 @@ function flightSummary(request: ResupplyRequest, flight: Flight): string {
   if (flight.status === "delivered" && flight.reported)
     return `reported ${summarizeQuantities(request.items, flight.reported)} dropped`;
   if (flight.status === "lost") return "no drop confirmed";
+  if (flight.status === "returned")
+    return `brought back ${summarizeQuantities(request.items, flight.loaded)}`;
+  if (flight.status === "approved")
+    return `loading ${summarizeQuantities(request.items, flight.loaded)}, not launched`;
   return `carrying ${summarizeQuantities(request.items, flight.loaded)}`;
 }
 
@@ -92,6 +97,7 @@ export function RequestDetails({
           >
             <StatusGlyph status={request.status} attention={attention} />
             <span className="truncate">{statusText(request, attention, true)}</span>
+            {request.held && <HeldBadge reason={request.heldReason} />}
           </span>
           <p className="mt-1 flex gap-x-3 truncate text-[12px] text-muted-foreground">
             <span>Received {formatTimeSec(request.receivedAt)}</span>
@@ -158,15 +164,39 @@ export function RequestDetails({
           </div>
         )}
 
+        {request.unclearItems.length > 0 && (
+          <div className="border-b border-border px-3 py-2.5 shadow-[inset_2px_0_0_var(--color-warning)]">
+            <SectionTitle>Items without a quantity</SectionTitle>
+            <ul aria-label="Unclear items" className="flex flex-col gap-1.5">
+              {request.unclearItems.map((unclear) => (
+                <li key={unclear.key} className="border-b border-border/60 pb-1.5 last:border-b-0">
+                  <span className="font-semibold capitalize">{unclear.name}</span>
+                  <span className="text-muted-foreground"> � </span>
+                  <q>{unclear.quote}</q>
+                  <p className="text-[12px] text-warning">{unclear.question}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         <details className="border-b border-border px-3 py-2.5">
-          <summary className="w-fit cursor-pointer font-semibold">Radio message</summary>
-          <blockquote className="mt-2 rounded-[3px] border border-border bg-background px-2.5 py-2 leading-relaxed">
-            {highlightQuotes(request.message.text, quotes)}
-          </blockquote>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {request.message.id} · {request.message.channel} · received{" "}
-            {formatTimeSec(request.message.receivedAt)}
-          </p>
+          <summary className="w-fit cursor-pointer font-semibold">
+            Radio messages ({request.messages.length})
+          </summary>
+          <ol aria-label="Radio messages" className="mt-2 flex flex-col gap-2">
+            {request.messages.map((message, index) => (
+              <li key={message.id}>
+                <p className="text-[11px] text-muted-foreground">
+                  {index === 0 ? "Original" : "Follow-up"} � {message.id} � {message.channel} �{" "}
+                  {formatTimeSec(message.receivedAt)}
+                </p>
+                <blockquote className="mt-0.5 rounded-[3px] border border-border bg-background px-2.5 py-2 leading-relaxed">
+                  {index === 0 ? highlightQuotes(message.text, quotes) : message.text}
+                </blockquote>
+              </li>
+            ))}
+          </ol>
         </details>
 
         <details className="border-b border-border px-3 py-2.5">
@@ -244,6 +274,14 @@ export function RequestDetails({
                   >
                     <span className="sr-only">{formatQty(line.item, line.needed)}: </span>
                     {line.needed}
+                    {line.confirmedNeed !== line.needed && (
+                      <span
+                        className="block text-[11px] font-normal text-muted-foreground"
+                        title="Still needed if everything in flight is lost"
+                      >
+                        {line.confirmedNeed} if lost
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}

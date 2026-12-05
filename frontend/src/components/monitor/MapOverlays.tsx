@@ -24,6 +24,8 @@ export function AttentionHeader({
   const clarification = requests.filter((request) => request.status === "needs_clarification");
   const overdue = requests.filter((request) => attentionFor(request, flights) === "overdue");
   const lost = requests.filter((request) => attentionFor(request, flights) === "lost");
+  const returned = requests.filter((request) => attentionFor(request, flights) === "returned");
+  const held = requests.filter((request) => request.held);
 
   return (
     <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-card px-4 py-2">
@@ -47,6 +49,18 @@ export function AttentionHeader({
         label="lost"
         glyph={<span className="size-2 rounded-full bg-destructive" />}
         onClick={() => lost[0] && onSelect(lost[0].id)}
+      />
+      <AttentionButton
+        count={returned.length}
+        label="returned"
+        glyph={<span className="size-2 rounded-full bg-warning" />}
+        onClick={() => returned[0] && onSelect(returned[0].id)}
+      />
+      <AttentionButton
+        count={held.length}
+        label="held"
+        glyph={<span className="size-2 rounded-full border border-muted-foreground" />}
+        onClick={() => held[0] && onSelect(held[0].id)}
       />
       {children && <div className="ml-auto">{children}</div>}
     </header>
