@@ -60,8 +60,16 @@ def _cut(text: str | None) -> str | None:
     return text if text is None or len(text) <= TEXT_MAX else text[:TEXT_MAX] + "…"
 
 
+_RAW = {"<|": "<\\u007c", "|>": "\\u007c>", "\u2028": "\\u2028", "\u2029": "\\u2029", "\x85": "\\u0085"}
+
+
 def line(value) -> str:
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    """One compact JSON line. Chat-template tokens (<|im_start|>) and line separators that json.dumps keeps raw are
+    escaped, so words people wrote can neither open a new chat turn nor start a new line; json.loads gives them back."""
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    for raw, escaped in _RAW.items():
+        text = text.replace(raw, escaped)
+    return text
 
 
 def _section(title: str, rows: list) -> list[str]:

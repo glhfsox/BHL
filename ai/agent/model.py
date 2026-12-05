@@ -19,6 +19,7 @@ from .numbers import ModelDown, Unusable
 NUM_CTX = 40960  # qwen3:8b's whole window; Ollama loads models with 4096 unless asked
 MAX_REPLIES = 6  # model replies per attempt; each is a tool call or the end
 TIMEOUT_S = 120
+ROOM = 4096  # tokens left for the replies and check answers after the snapshot; past it Ollama drops the oldest
 
 
 def composer(client=None):
@@ -36,7 +37,11 @@ def composer(client=None):
             return await asyncio.wait_for(_talk(client, model, db, snapshot), TIMEOUT_S)
         except TimeoutError as error:
             raise ModelDown(f"no answer within {TIMEOUT_S} s") from error
-        except (ConnectionError, ollama.ResponseError, httpx.HTTPError) as error:
+        except ollama.ResponseError as error:
+            if "error parsing tool call" in str(error):  # Ollama could not read the model's call: a bad output
+                raise Unusable(f"the tool call could not be read: {str(error)[:200]}") from error
+            raise ModelDown(str(error)) from error
+        except (ConnectionError, httpx.HTTPError) as error:
             raise ModelDown(str(error) or type(error).__name__) from error
 
     return compose
@@ -53,11 +58,12 @@ async def _talk(client, model: str, db, snapshot: str) -> dict:
             think=False,  # thinking: right answers too, but 116 s instead of 9 s per attempt (qwen3:8b, 05-12)
             options={"num_ctx": NUM_CTX, "temperature": 0},
         )
-        if (reply.prompt_eval_count or 0) >= NUM_CTX:
+        if (reply.prompt_eval_count or 0) >= NUM_CTX - ROOM:
             raise ModelDown(f"the queue does not fit the model's window of {NUM_CTX} tokens")
-        messages.append(reply.message)
         if not reply.message.tool_calls:
             raise Unusable(f"answered in words instead of calling propose: {(reply.message.content or '')[:200]!r}")
+        # only the calls: qwen3's template drops tool calls from an assistant turn that also has words
+        messages.append({"role": "assistant", "tool_calls": reply.message.tool_calls})
         for call in reply.message.tool_calls:
             name, args = call.function.name, dict(call.function.arguments)
             if name == "propose":

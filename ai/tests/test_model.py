@@ -52,6 +52,16 @@ def test_check_then_propose(db) -> None:
     assert answer["role"] == "tool" and answer["content"] == "stock FAILED (on hand: 0 spool-5km)"
 
 
+def test_words_before_a_call_are_not_sent_back(db) -> None:
+    request(db, "R-1", TOWER, tourniquet=2)
+    first = proposal(spool="spool-5km", tourniquet=2)
+    fake = Fake(reply(call("check", first), text="Let me check D-1."), reply(call("propose", proposal(tourniquet=2))))
+    compose(db, fake)
+    turn = fake.requests[1]["messages"][2]  # qwen3's template would show only the words and drop the call
+    assert turn["role"] == "assistant" and "content" not in turn
+    assert [c.function.arguments for c in turn["tool_calls"]] == [first]
+
+
 def test_a_check_with_an_unknown_id_is_answered_not_raised(db) -> None:
     request(db, "R-1", tourniquet=2)
     fake = Fake(reply(call("check", proposal(drone="D-9", tourniquet=2))), reply(call("propose", proposal(tourniquet=2))))
@@ -67,6 +77,10 @@ def test_an_empty_queue_does_not_ask_the_model(db) -> None:
     ("replies", "message"),
     [
         ([reply(text="I cannot decide")], "answered in words instead of calling propose: 'I cannot decide'"),
+        (
+            [ResponseError('error parsing tool call: raw=\'{"name": "check"\'', 500)],
+            "the tool call could not be read: error parsing tool call",
+        ),
         (
             [reply(call("check", proposal(tourniquet=1)))] * (model.MAX_REPLIES - 1)
             + [reply(call("check", proposal(spool="spool-5km", tourniquet=2)))],

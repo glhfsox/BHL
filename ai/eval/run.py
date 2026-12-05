@@ -6,6 +6,7 @@ Every situation gets its own fresh database (KB loader, store init, seed). The m
 
 import asyncio
 import contextlib
+import json
 import os
 import tempfile
 import time
@@ -15,9 +16,8 @@ import load_kb
 import store
 
 import ollama
-from agent import dispatch, model, state
+from agent import dispatch, model
 from agent.card import failed
-from agent.numbers import Unusable
 
 SEED = {
     "fleet": [{"drone_id": d, "type_id": "fpv-fiber-10"} for d in ("D-1", "D-2", "D-3")],
@@ -40,7 +40,7 @@ SITUATIONS = [
     ("far: 10 km spool", [req("R-1", TREE_LINE, tourniquet=2)], ["approve"], None,
      lambda shown: shown[0]["spool_type_id"] == "spool-10km"),
     ("heavy: part of the load", [req("R-1", TOWER, bandage=10, water_l=4)], ["approve"], None,
-     lambda shown: shown[0]["items"].get("bandage") == 10),  # all 10 bandages (1 kg) fit the 2.5 kg left; water does not
+     lambda shown: shown[0]["items"] == {"bandage": 10, "water_l": 1}),  # 2.0 kg of 2.5 (2.1): bandages first, 1 l fits
     ("operator's reason", [req("R-1", TOWER, tourniquet=2)], ["other", "approve"],
      lambda shown: f"not {shown[0]['drone_id']}: its camera is broken",
      lambda shown: len(shown) == 2 and shown[1]["drone_id"] != shown[0]["drone_id"]),
@@ -48,8 +48,7 @@ SITUATIONS = [
 
 
 async def play(compose, requests: list, choices: list, reason) -> tuple[list, list, str]:
-    """(proposals shown, the checks each one failed, how the round ended) on a fresh database."""
-    shown, fails = [], []
+    """(proposals shown as cards, the checks each one failed, how the round ended) on a fresh database."""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "bhl.db"
         load_kb.load(path)
@@ -59,26 +58,22 @@ async def play(compose, requests: list, choices: list, reason) -> tuple[list, li
         for request in requests:
             store.save_request(db, request)
 
-        async def recorded(db, round):
-            proposal = await compose(db, round)
-            if proposal is not None:
-                shown.append(proposal)
-                try:  # checked now: after an approval the store has changed
-                    fails.append(failed(state.check(db, dispatch.shaped(proposal))))
-                except Unusable as error:
-                    fails.append([f"unusable: {error}"])
-            return proposal
-
         async def ask(title: str):
             return choices.pop(0) if choices else None
 
         async def say(text: str) -> None:
             pass
 
-        round = await dispatch.next_round(db, recorded, ask, say)
-        if reason and shown and round.state.value == "awaiting_reason":
-            await dispatch.reason(db, round, reason(shown), recorded, ask, say)
+        def cards() -> list[dict]:  # a repeat of a rejected proposal or an unusable one never becomes a card
+            return [json.loads(row[0]) for row in db.execute("SELECT payload FROM events WHERE type = 'proposal_made'")]
+
+        round = await dispatch.next_round(db, compose, ask, say)
+        if reason and cards() and round.state.value == "awaiting_reason":
+            await dispatch.reason(db, round, reason([c["proposal"] for c in cards()]), compose, ask, say)
+        made = cards()
         db.close()
+    shown = [c["proposal"] for c in made]
+    fails = [failed(c) for c in made]
     return shown, fails, round.state.value + (f" ({round.notes[-1][:80]})" if round.notes else "")
 
 
