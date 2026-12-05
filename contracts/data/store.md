@@ -1,6 +1,6 @@
 # Contract: SQLite store (requests, fleet, flights, events) — DRAFT
 
-> **Status: draft.** Owner: SviatoslavShpylovyi (`data/store/`). Table names, keys and function names are stable; columns may still be added. Answers #33, #35 (inbox status is in [inbox.md](inbox.md)), #29 (landmarks).
+> **Status: draft.** Owner: SviatoslavShpylovyi (`data/store/`). Table names, keys and function names are stable; columns may still be added. Answers #33, #35 (inbox status is in [inbox.md](inbox.md)), #29 (landmarks), #40 (split a request).
 > Other tables in the same file: `inbox` ([inbox.md](inbox.md)); `items`, `drone_types`, `spool_types`, `kb_params`, `kb_sections` ([knowledge-base.md](knowledge-base.md)).
 
 ## Where and how to connect
@@ -27,11 +27,12 @@ fid = store.approve_flight(db, "R-12", "D-3", "spool-10km", {"tourniquet": 4})
 
 | Function | Who calls it | Does | Event | Refusals (`reason`) |
 |---|---|---|---|---|
-| `save_request(db, request, inbox_id=None)` → `"created"`/`"updated"` | intake | inserts a request, or on update changes only the keys present (`items`, when present, replaces the whole list); links the inbox row and sets it `done` in the same transaction. The event payload holds the request as saved: `{inbox_id, request: {...fields, items}}` | `request_created` / `request_updated` | `bad_quantity`; FK error (`sqlite3.IntegrityError`) on unknown `sku` or `inbox_id`; nothing is written |
+| `save_request(db, request, inbox_id=None)` → `"created"`/`"updated"` | intake | inserts a request, or on update changes only the keys present (`items` or `unclear_items`, when present, replaces that whole list; `unclear_items` = `[{sku, quote, question}]`, items named without a quantity); links the inbox row and sets it `done` in the same transaction. The event payload holds the request as saved: `{inbox_id, request: {...fields, items}}` | `request_created` / `request_updated` | `bad_quantity`, `item_twice` (a sku in both lists); FK error (`sqlite3.IntegrityError`) on unknown `sku` or `inbox_id`; nothing is written |
 | `hold_request(db, request_id, reason)` | agent | takes a request out of the queue | `request_held` | `unknown_request`, `already_held`, `request_closed` |
 | `release_request(db, request_id)` | agent | puts it back | `request_released` | `unknown_request`, `not_held` |
 | `set_drone_status(db, drone_id, status, reason)` | agent | `ready` ↔ `maintenance` | `drone_ready` / `drone_unavailable` | `bad_status`, `unknown_drone`, `drone_lost`, `drone_busy` (in flight), `no_change` |
 | `approve_flight(db, request_id, drone_id, spool_type_id, cargo, payload=None)` → `flight_id` | agent | D3: request open or in progress, not held, has a location; each `sku` ≤ planned need and ≤ stock on hand; drone `ready`; spool on hand. Writes the flight, its cargo, sets the drone `in_flight`. `cargo` = `{sku: qty}`, qty a positive int; `payload` (e.g. `round_id`, `attempt`) is copied into the event | `proposal_approved` | `empty_cargo`, `bad_quantity`, `unknown_request`, `request_not_open`, `request_held`, `no_location`, `over_need`, `no_stock`, `unknown_drone`, `drone_not_ready`, `no_spool` |
+| `split_and_approve(db, request_id, drone_id, spool_type_id, cargo, payload=None)` → `{flight_id, new_request_id}` | agent | #40: sends the clear part of a `needs_clarification` request that has a location, at least one item with a quantity and at least one unclear item. The unclear items, `clarification`, sender, location, casualties and `received_at` go to a new `needs_clarification` request `<id>.<n>` (R-12.1) with `split_from` = the original and the same inbox links; the original becomes `open` and the flight is approved with all `approve_flight` checks. One transaction: any refusal undoes the split | `request_created` (new id), `request_split` (`{new_request_id, moved_skus}`), `proposal_approved` | `unknown_request`, `not_needs_clarification`, `request_held`, `no_location`, `no_clear_items`, `nothing_unclear`, then any `approve_flight` refusal |
 | `start_flight(db, flight_id, expected_min, at=None)` | simulator | `approved → in_flight` | `flight_in_flight` | `unknown_flight`, `not_approved` |
 | `mark_overdue(db, flight_id, at=None)` | simulator | `in_flight → overdue` (F3) | `flight_overdue` | `unknown_flight`, `not_in_flight` |
 | `report_flight(db, report)` | simulator, operator | the end of a flight, OVERVIEW §5 shape. `delivered` with no `dropped` key means everything was dropped; `dropped: []` means nothing was. Drone goes `ready`, or `lost` | `flight_report` | `bad_outcome`, `bad_report` (source or qty), `unknown_flight`, `already_reported`, `over_loaded`, `dropped_not_delivered` |
@@ -52,6 +53,7 @@ Distance is the straight line from the post (`kb_params.post_x_km/post_y_km`, el
 | Spools | `v_spools`: `spool_type_id, initial_qty, on_hand` |
 | Flights | `v_flights_live`: every `flights` column plus `sender`, `drone_type`, `cargo` (JSON `{sku: {loaded, dropped}}`) |
 | Rejections of a request | `SELECT payload FROM events WHERE request_id = ? AND type = 'proposal_rejected'` |
+| Items waiting for a quantity (#40) | `SELECT sku, quote, question FROM request_unclear_items WHERE request_id = ?`; they never count in the views |
 | Last intake change ("skip" window) | `requests.updated_at`, or the `request_updated` event |
 
 Rules behind the views: `delivered` counts `dropped` on delivered flights; `in_flight` counts `loaded` on `approved`, `in_flight` and `overdue` flights. Stock goes down for cargo out or lost and for cargo dropped; returned cargo and the undropped part of a delivered flight come back. A spool is spent on every approved flight. MVP assumption: every drone is round-trip and every spool is spent, so `drone_types.round_trip` and `spool_types.spent` are not read yet. `in_progress` wins over `closed` while any flight is in the air.
@@ -70,6 +72,7 @@ Rules behind the views: `delivered` counts `dropped` on delivered flights; `in_f
 | casualties, casualties_quote | INTEGER, TEXT | 2, "two wounded" | |
 | clarification | TEXT NULL | Where are you? | |
 | held_at, held_reason | TEXT NULL | | via `hold_request` |
+| split_from | TEXT NULL | R-12 | set on the request `split_and_approve` creates |
 | received_at, updated_at | TEXT | 2026-12-05T16:02:11Z | ISO UTC |
 
 ### `request_items` — PK (request_id, sku)
@@ -77,6 +80,13 @@ Rules behind the views: `delivered` counts `dropped` on delivered flights; `in_f
 |---|---|---|---|
 | R-12 | tourniquet | 6 | need six tourniquets |
 | R-12 | water_l | 4 | four litres of water |
+
+### `request_unclear_items` — PK (request_id, sku), #40
+| request_id | sku | quote | question |
+|---|---|---|---|
+| R-12.1 | water_l | and some water | How much water? |
+
+A sku is in `request_items` or here, never both.
 
 ### `request_messages` — PK (request_id, inbox_id)
 | request_id | inbox_id |
