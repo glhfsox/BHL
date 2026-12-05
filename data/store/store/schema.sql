@@ -30,7 +30,7 @@ CREATE INDEX IF NOT EXISTS requests_sender ON requests (sender);
 CREATE TABLE IF NOT EXISTS request_items (
   request_id TEXT NOT NULL REFERENCES requests(id),
   sku        TEXT NOT NULL REFERENCES items(sku),
-  requested  INTEGER NOT NULL CHECK (requested > 0),
+  requested  INTEGER NOT NULL CHECK (typeof(requested) = 'integer' AND requested > 0),
   quote      TEXT NOT NULL,                        -- no quote, no field
   PRIMARY KEY (request_id, sku)
 );
@@ -104,7 +104,7 @@ CREATE INDEX IF NOT EXISTS flights_request ON flights (request_id);
 CREATE TABLE IF NOT EXISTS flight_cargo (
   flight_id TEXT NOT NULL REFERENCES flights(flight_id),
   sku       TEXT NOT NULL REFERENCES items(sku),
-  loaded    INTEGER NOT NULL CHECK (loaded > 0),
+  loaded    INTEGER NOT NULL CHECK (typeof(loaded) = 'integer' AND loaded > 0),
   dropped   INTEGER CHECK (dropped >= 0 AND dropped <= loaded),  -- set by the report
   PRIMARY KEY (flight_id, sku)
 );
@@ -155,8 +155,8 @@ CREATE VIEW IF NOT EXISTS v_request_state AS
 SELECT r.id AS request_id,
        CASE
          WHEN r.status = 'needs_clarification' THEN 'needs_clarification'
-         WHEN COALESCE(SUM(n.confirmed_need), 0) = 0 AND COUNT(n.sku) > 0 THEN 'closed'
          WHEN COALESCE(SUM(n.in_flight), 0) > 0 THEN 'in_progress'
+         WHEN COALESCE(SUM(n.confirmed_need), 0) = 0 AND COUNT(n.sku) > 0 THEN 'closed'
          ELSE 'open'
        END AS state,
        r.held_at IS NOT NULL AS held,

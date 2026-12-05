@@ -5,7 +5,7 @@
 
 ## Where and how to connect
 
-One file at `BHL_DB_PATH` (default `data/var/bhl.db`, gitignored). Every connection sets `journal_mode = WAL`, `busy_timeout = 5000`, `foreign_keys = ON`. The full DDL is [data/store/store/schema.sql](../../data/store/store/schema.sql).
+One file at `BHL_DB_PATH` (default `data/var/bhl.db`, gitignored; a relative path is taken from the repo root). The `inbox` and KB tables must exist before store rows that point to them are written: run the KB loader and create `inbox` first (spdsslg's contracts). Every connection sets `journal_mode = WAL`, `busy_timeout = 5000`, `foreign_keys = ON`. The full DDL is [data/store/store/schema.sql](../../data/store/store/schema.sql).
 
 ```bash
 python3 data/kb/load_kb.py                                   # KB tables first (spdsslg)
@@ -27,15 +27,15 @@ fid = store.approve_flight(db, "R-12", "D-3", "spool-10km", {"tourniquet": 4})
 
 | Function | Who calls it | Does | Event | Refusals (`reason`) |
 |---|---|---|---|---|
-| `save_request(db, request, inbox_id=None)` → `"created"`/`"updated"` | intake | inserts or updates a request and replaces its items; links the inbox row and sets it `done` in the same transaction | `request_created` / `request_updated` | FK error (`sqlite3.IntegrityError`) on unknown `sku` or `inbox_id`; nothing is written |
-| `hold_request(db, request_id, reason)` | agent | takes a request out of the queue | `request_held` | `unknown_request`, `already_held` |
+| `save_request(db, request, inbox_id=None)` → `"created"`/`"updated"` | intake | inserts a request, or on update changes only the keys present (`items`, when present, replaces the whole list); links the inbox row and sets it `done` in the same transaction. The event payload holds the request as saved: `{inbox_id, request: {...fields, items}}` | `request_created` / `request_updated` | `bad_quantity`; FK error (`sqlite3.IntegrityError`) on unknown `sku` or `inbox_id`; nothing is written |
+| `hold_request(db, request_id, reason)` | agent | takes a request out of the queue | `request_held` | `unknown_request`, `already_held`, `request_closed` |
 | `release_request(db, request_id)` | agent | puts it back | `request_released` | `unknown_request`, `not_held` |
-| `set_drone_status(db, drone_id, status, reason)` | agent | `ready` ↔ `maintenance` | `drone_ready` / `drone_unavailable` | `bad_status`, `unknown_drone`, `drone_busy` |
-| `approve_flight(db, request_id, drone_id, spool_type_id, cargo, payload=None)` → `flight_id` | agent | D3: request open or in progress, not held, has a location; each `sku` ≤ planned need and ≤ stock on hand; drone `ready`; spool on hand. Writes the flight, its cargo, sets the drone `in_flight`. `cargo` = `{sku: qty}`; `payload` (e.g. `round_id`, `attempt`) is copied into the event | `proposal_approved` | `empty_cargo`, `unknown_request`, `request_not_open`, `request_held`, `no_location`, `over_need`, `no_stock`, `unknown_drone`, `drone_not_ready`, `no_spool` |
-| `start_flight(db, flight_id, expected_min)` | simulator | `approved → in_flight` | `flight_in_flight` | `unknown_flight`, `not_approved` |
-| `mark_overdue(db, flight_id)` | simulator | `in_flight → overdue` (F3) | `flight_overdue` | `unknown_flight`, `not_in_flight` |
-| `report_flight(db, report)` | simulator, operator | the end of a flight, OVERVIEW §5 shape. `delivered` without `dropped` means everything was dropped. Drone goes `ready`, or `lost` | `flight_report` | `bad_outcome`, `unknown_flight`, `already_reported`, `over_loaded`, `dropped_not_delivered` |
-| `append_event(db, type, request_id=None, flight_id=None, payload=None)` → id | everyone | any other event, e.g. `round_started`, `proposal_made`, `proposal_rejected` | as given | — |
+| `set_drone_status(db, drone_id, status, reason)` | agent | `ready` ↔ `maintenance` | `drone_ready` / `drone_unavailable` | `bad_status`, `unknown_drone`, `drone_lost`, `drone_busy` (in flight), `no_change` |
+| `approve_flight(db, request_id, drone_id, spool_type_id, cargo, payload=None)` → `flight_id` | agent | D3: request open or in progress, not held, has a location; each `sku` ≤ planned need and ≤ stock on hand; drone `ready`; spool on hand. Writes the flight, its cargo, sets the drone `in_flight`. `cargo` = `{sku: qty}`, qty a positive int; `payload` (e.g. `round_id`, `attempt`) is copied into the event | `proposal_approved` | `empty_cargo`, `bad_quantity`, `unknown_request`, `request_not_open`, `request_held`, `no_location`, `over_need`, `no_stock`, `unknown_drone`, `drone_not_ready`, `no_spool` |
+| `start_flight(db, flight_id, expected_min, at=None)` | simulator | `approved → in_flight` | `flight_in_flight` | `unknown_flight`, `not_approved` |
+| `mark_overdue(db, flight_id, at=None)` | simulator | `in_flight → overdue` (F3) | `flight_overdue` | `unknown_flight`, `not_in_flight` |
+| `report_flight(db, report)` | simulator, operator | the end of a flight, OVERVIEW §5 shape. `delivered` with no `dropped` key means everything was dropped; `dropped: []` means nothing was. Drone goes `ready`, or `lost` | `flight_report` | `bad_outcome`, `bad_report` (source or qty), `unknown_flight`, `already_reported`, `over_loaded`, `dropped_not_delivered` |
+| `append_event(db, type, request_id=None, flight_id=None, payload=None, at=None)` → id | everyone | any other event, e.g. `round_started`, `proposal_made`, `proposal_rejected` | as given | — |
 
 The store does **not** check weight, battery range or fiber length: those are the agent's tool checks, shown on the card (OVERVIEW §4).
 
@@ -54,7 +54,7 @@ Distance is the straight line from the post (`kb_params.post_x_km/post_y_km`, el
 | Rejections of a request | `SELECT payload FROM events WHERE request_id = ? AND type = 'proposal_rejected'` |
 | Last intake change ("skip" window) | `requests.updated_at`, or the `request_updated` event |
 
-Rules behind the views: `delivered` counts `dropped` on delivered flights; `in_flight` counts `loaded` on `approved`, `in_flight` and `overdue` flights. Stock goes down for cargo out or lost and for cargo dropped; returned cargo and the undropped part of a delivered flight come back. A spool is spent on every approved flight.
+Rules behind the views: `delivered` counts `dropped` on delivered flights; `in_flight` counts `loaded` on `approved`, `in_flight` and `overdue` flights. Stock goes down for cargo out or lost and for cargo dropped; returned cargo and the undropped part of a delivered flight come back. A spool is spent on every approved flight. MVP assumption: every drone is round-trip and every spool is spent, so `drone_types.round_trip` and `spool_types.spent` are not read yet. `in_progress` wins over `closed` while any flight is in the air.
 
 ## Tables
 
@@ -118,23 +118,24 @@ Lookup: `SELECT l.* FROM landmark_aliases a JOIN landmarks l USING (name) WHERE 
 |---|---|---|
 | flight_id | F-7 | `approve_flight` |
 | request_id, drone_id, spool_type_id | R-12, D-3, spool-10km | `approve_flight` |
-| dest_x_km, dest_y_km, distance_km, cargo_kg | 4.2, 6.1, 7.406, 2.48 | `approve_flight` |
+| dest_x_km, dest_y_km, distance_km, cargo_kg | 4.2, 6.1, 7.406, 2.32 | `approve_flight` |
 | status | in_flight | `approved` → `in_flight` → `overdue`? → `delivered` · `lost` · `returned` |
 | approved_at, departed_at, expected_min | | approve, `start_flight` |
-| ended_at, outcome, cause, at_km, report_source | 16:19:40Z, lost, fiber_break, 6.1, simulator | `report_flight` |
+| ended_at, outcome, cause, at_km, report_source | 2026-12-05T16:19:40Z, lost, fiber_break, 6.1, simulator | `report_flight` |
 
 ### `flight_cargo` — PK (flight_id, sku)
 | flight_id | sku | loaded | dropped |
 |---|---|---|---|
-| F-7 | tourniquet | 4 | 4 |
+| F-7 | tourniquet | 4 | 0 |
 | F-7 | water_l | 2 | 0 |
+| F-6 | tourniquet | 6 | 4 |
 
 ### `events` — append-only (UPDATE and DELETE abort), hash chain
 | id | type | request_id | flight_id | payload | at | prev_hash | hash |
 |---|---|---|---|---|---|---|---|
-| 41 | proposal_rejected | R-12 | NULL | {"attempt":1,"reason_tag":"skip","reason_text":""} | 16:10:02Z | 9f2c… | 3b7a… |
-| 42 | proposal_approved | R-12 | F-7 | {"attempt":2,"drone_id":"D-3","items":{"tourniquet":4},…} | 16:12:03Z | 3b7a… | a71e… |
-| 43 | flight_report | R-12 | F-7 | {"outcome":"lost","cause":"fiber_break","at_km":6.1,…} | 16:19:40Z | a71e… | c004… |
+| 41 | proposal_rejected | R-12 | NULL | {"attempt":1,"reason_tag":"skip","reason_text":""} | 2026-12-05T16:10:02Z | 9f2c… | 3b7a… |
+| 42 | proposal_approved | R-12 | F-7 | {"attempt":2,"drone_id":"D-3","items":{"tourniquet":4,"water_l":2},…} | 2026-12-05T16:12:03Z | 3b7a… | a71e… |
+| 43 | flight_report | R-12 | F-7 | {"outcome":"lost","cause":"fiber_break","at_km":6.1,…} | 2026-12-05T16:19:40Z | a71e… | c004… |
 
 `hash = sha256(json [prev_hash, type, request_id, flight_id, payload, at])`; the first `prev_hash` is 64 zeros. At most one `flight_report` per flight (unique index).
 

@@ -218,6 +218,70 @@ class StoreTest(unittest.TestCase):
         finally:
             other.close()
 
+    # review fixes
+
+    def test_partial_update_keeps_other_fields(self):
+        save_request(self.db, {"id": "R-12", "casualties": 3})
+        r = self.one("SELECT * FROM requests WHERE id = 'R-12'")
+        self.assertEqual((r["sender"], r["x_km"], r["casualties"]), ("Birch-2", 4.2, 3))
+        self.assertEqual(self.one("SELECT COUNT(*) n FROM request_items WHERE request_id = 'R-12'")["n"], 2)
+        payload = json.loads(events_after(self.db, 0, ["request_updated"])[-1]["payload"])
+        self.assertEqual(payload["request"]["location_note"], "near the tree line")
+        self.assertEqual(len(payload["request"]["items"]), 2)
+
+    def test_empty_dropped_list_means_nothing_dropped(self):
+        fid = approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 3})
+        report_flight(self.db, {"flight_id": fid, "outcome": "delivered", "dropped": []})
+        self.assertEqual(self.one("SELECT dropped FROM flight_cargo WHERE flight_id = ?", fid)["dropped"], 0)
+        self.assertEqual(self.stock("tourniquet"), 40)
+
+    def test_bad_input_is_refused_not_integrity_error(self):
+        fid = approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 3})
+        for report in ({"dropped": [{"sku": "tourniquet", "qty": -1}]}, {"source": "sim"},
+                       {"dropped": [{"sku": "tourniquet", "qty": 1.5}]}):
+            with self.subTest(report=report), self.assertRaises(Refused) as e:
+                report_flight(self.db, {"flight_id": fid, "outcome": "delivered", **report})
+            self.assertEqual(e.exception.reason, "bad_report")
+        for qty in (1.5, 0, True):
+            with self.subTest(qty=qty), self.assertRaises(Refused) as e:
+                approve_flight(self.db, "R-12", "D-2", "spool-10km", {"tourniquet": qty})
+            self.assertEqual(e.exception.reason, "bad_quantity")
+        with self.assertRaises(Refused):
+            save_request(self.db, {"id": "R-12", "items": [{"sku": "bandage", "requested": 2.5, "quote": "q"}]})
+
+    def test_failed_commit_leaves_no_open_transaction(self):
+        from store import tx
+        self.db.execute("PRAGMA defer_foreign_keys = ON")
+        with self.assertRaises(sqlite3.IntegrityError):
+            with tx(self.db):
+                self.db.execute("PRAGMA defer_foreign_keys = ON")
+                self.db.execute("INSERT INTO flight_cargo (flight_id, sku, loaded) VALUES ('F-404', 'tourniquet', 1)")
+        self.assertFalse(self.db.in_transaction)
+        hold_request(self.db, "R-12")
+        self.assertTrue(self.state()["held"])
+
+    def test_not_closed_while_a_flight_is_in_the_air(self):
+        approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 3})
+        approve_flight(self.db, "R-12", "D-2", "spool-10km", {"tourniquet": 3})
+        report_flight(self.db, {"flight_id": "F-1", "outcome": "delivered"})
+        save_request(self.db, {"id": "R-12", "items": [{"sku": "tourniquet", "requested": 3, "quote": "three"}]})
+        self.assertEqual(self.state()["state"], "in_progress")
+        report_flight(self.db, {"flight_id": "F-2", "outcome": "delivered"})
+        self.assertEqual(self.state()["state"], "closed")
+        with self.assertRaises(Refused) as e:
+            hold_request(self.db, "R-12")
+        self.assertEqual(e.exception.reason, "request_closed")
+
+    def test_drone_status_tags(self):
+        fid = approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 1})
+        report_flight(self.db, {"flight_id": fid, "outcome": "lost", "cause": "shot_down"})
+        with self.assertRaises(Refused) as e:
+            set_drone_status(self.db, "D-1", "ready")
+        self.assertEqual(e.exception.reason, "drone_lost")
+        with self.assertRaises(Refused) as e:
+            set_drone_status(self.db, "D-2", "ready")
+        self.assertEqual(e.exception.reason, "no_change")
+
     def test_landmark_lookup(self):
         row = self.one("SELECT l.x_km, l.y_km FROM landmark_aliases a JOIN landmarks l USING (name) WHERE a.alias = ?",
                        "the tree line")

@@ -28,19 +28,27 @@ def save_request(conn, request, inbox_id=None):
     """Create a request or update it (a repeat from the same sender, I3).
 
     `request`: {"id", "status", "items": [{"sku", "requested", "quote"}], ...REQUEST_FIELDS}.
-    When `inbox_id` is given, that inbox row is linked and marked done in the
-    same transaction (#35). Returns "created" or "updated"."""
+    On update only the keys present are changed; "items", when present,
+    replaces the whole item list. When `inbox_id` is given, that inbox row is
+    linked and marked done in the same transaction (#35). The event carries the
+    request as saved, so /why can show the version a proposal used.
+    Returns "created" or "updated"."""
     rid = request["id"]
-    fields = {k: request.get(k) for k in REQUEST_FIELDS}
-    fields["casualties"] = fields["casualties"] or 0
+    for i in request.get("items", []):
+        if not _count(i.get("requested")):
+            raise Refused("bad_quantity", f"{i.get('sku')}: {i.get('requested')!r}")
     t = now()
     with tx(conn):
         exists = conn.execute("SELECT 1 FROM requests WHERE id = ?", (rid,)).fetchone()
         if exists:
-            conn.execute(f"UPDATE requests SET {', '.join(f'{k} = ?' for k in fields)}, updated_at = ? WHERE id = ?",
+            fields = {k: request[k] for k in REQUEST_FIELDS if k in request}
+            conn.execute(f"UPDATE requests SET {''.join(f'{k} = ?, ' for k in fields)}updated_at = ? WHERE id = ?",
                          (*fields.values(), t, rid))
-            conn.execute("DELETE FROM request_items WHERE request_id = ?", (rid,))
+            if "items" in request:
+                conn.execute("DELETE FROM request_items WHERE request_id = ?", (rid,))
         else:
+            fields = {k: request.get(k) for k in REQUEST_FIELDS}
+            fields["casualties"] = fields["casualties"] or 0
             conn.execute(f"INSERT INTO requests (id, {', '.join(fields)}, received_at, updated_at) "
                          f"VALUES (?, {', '.join('?' * len(fields))}, ?, ?)",
                          (rid, *fields.values(), request.get("received_at") or t, t))
@@ -50,14 +58,18 @@ def save_request(conn, request, inbox_id=None):
             conn.execute("INSERT OR IGNORE INTO request_messages (request_id, inbox_id) VALUES (?, ?)", (rid, inbox_id))
             conn.execute("UPDATE inbox SET status = 'done', processed_at = ? WHERE id = ?", (t, inbox_id))
         kind = "updated" if exists else "created"
-        append_event(conn, f"request_{kind}", request_id=rid,
-                     payload={"inbox_id": inbox_id, "status": fields["status"],
-                              "items": {i["sku"]: i["requested"] for i in request.get("items", [])}})
+        saved = dict(conn.execute(f"SELECT {', '.join(REQUEST_FIELDS)} FROM requests WHERE id = ?", (rid,)).fetchone())
+        saved["items"] = [dict(r) for r in conn.execute(
+            "SELECT sku, requested, quote FROM request_items WHERE request_id = ? ORDER BY sku", (rid,))]
+        append_event(conn, f"request_{kind}", request_id=rid, payload={"inbox_id": inbox_id, "request": saved})
     return kind
 
 
 def hold_request(conn, request_id, reason=""):
     with tx(conn):
+        st = conn.execute("SELECT state FROM v_request_state WHERE request_id = ?", (request_id,)).fetchone()
+        if st and st["state"] == "closed":
+            raise Refused("request_closed", request_id)
         if conn.execute("UPDATE requests SET held_at = ?, held_reason = ? WHERE id = ? AND held_at IS NULL",
                         (now(), reason, request_id)).rowcount == 0:
             _refuse_missing(conn, "requests", "id", request_id, "already_held")
@@ -82,8 +94,12 @@ def set_drone_status(conn, drone_id, status, reason=""):
         row = conn.execute("SELECT status FROM fleet WHERE drone_id = ?", (drone_id,)).fetchone()
         if not row:
             raise Refused("unknown_drone", drone_id)
+        if row["status"] == "lost":
+            raise Refused("drone_lost", drone_id)
         if row["status"] not in DRONE_STATUSES_SET_BY_OPERATOR:
             raise Refused("drone_busy", f"{drone_id} is {row['status']}")
+        if row["status"] == status:
+            raise Refused("no_change", f"{drone_id} is already {status}")
         conn.execute("UPDATE fleet SET status = ?, status_reason = ? WHERE drone_id = ?", (status, reason or None, drone_id))
         append_event(conn, "drone_ready" if status == "ready" else "drone_unavailable",
                      payload={"drone_id": drone_id, "reason": reason})
@@ -96,8 +112,11 @@ def approve_flight(conn, request_id, drone_id, spool_type_id, cargo, payload=Non
     drone ready, spool on hand; then the flight, its cargo and
     `proposal_approved`. `cargo` = {sku: qty}. Returns the flight id or raises
     Refused. Limits (weight, battery, fiber) are the agent's checks, not ours."""
-    if not cargo or any(q <= 0 for q in cargo.values()):
+    if not cargo:
         raise Refused("empty_cargo")
+    bad = [s for s, q in cargo.items() if not _count(q)]
+    if bad:
+        raise Refused("bad_quantity", ", ".join(f"{s}: {cargo[s]!r}" for s in bad))
     with tx(conn):
         req = conn.execute("SELECT r.x_km, r.y_km, s.state, s.held FROM requests r "
                            "JOIN v_request_state s ON s.request_id = r.id WHERE r.id = ?", (request_id,)).fetchone()
@@ -177,15 +196,21 @@ def report_flight(conn, report):
     fid, outcome = report["flight_id"], report["outcome"]
     if outcome not in OUTCOMES:
         raise Refused("bad_outcome", outcome)
+    source = report.get("source", "simulator")
+    if source not in ("simulator", "operator"):
+        raise Refused("bad_report", f"source {source!r}")
+    given = report.get("dropped")
+    if given is not None and not all(isinstance(d, dict) and _count(d.get("qty"), allow_zero=True) for d in given):
+        raise Refused("bad_report", f"dropped {given!r}")
     at = report.get("reported_at") or now()
     with tx(conn):
         f = _flight(conn, fid)
         if f["status"] not in ("approved", "in_flight", "overdue"):
             raise Refused("already_reported", f"{fid} is {f['status']}")
         loaded = {r["sku"]: r["loaded"] for r in conn.execute("SELECT sku, loaded FROM flight_cargo WHERE flight_id = ?", (fid,))}
-        dropped = {d["sku"]: d["qty"] for d in report.get("dropped") or []}
-        if outcome == "delivered" and not report.get("dropped"):
-            dropped = dict(loaded)  # no list given: everything was dropped
+        dropped = {d["sku"]: d["qty"] for d in given or []}
+        if outcome == "delivered" and given is None:
+            dropped = dict(loaded)  # no list at all: everything was dropped; [] means nothing was
         for sku, qty in dropped.items():
             if qty > loaded.get(sku, 0):
                 raise Refused("over_loaded", f"{sku}: dropped {qty} > loaded {loaded.get(sku, 0)}")
@@ -195,16 +220,21 @@ def report_flight(conn, report):
                          [(dropped.get(s, 0), fid, s) for s in loaded])
         conn.execute("UPDATE flights SET status = ?, outcome = ?, cause = ?, at_km = ?, report_source = ?, ended_at = ? "
                      "WHERE flight_id = ?",
-                     (outcome, outcome, report.get("cause"), report.get("at_km"), report.get("source", "simulator"), at, fid))
+                     (outcome, outcome, report.get("cause"), report.get("at_km"), source, at, fid))
         conn.execute("UPDATE fleet SET status = ?, status_reason = ? WHERE drone_id = ?",
                      ("lost", report.get("cause"), f["drone_id"]) if outcome == "lost" else ("ready", None, f["drone_id"]))
         append_event(conn, "flight_report", request_id=f["request_id"], flight_id=fid, at=at,
                      payload={"drone_id": f["drone_id"], "outcome": outcome, "cause": report.get("cause"),
                               "dropped": [{"sku": s, "qty": q} for s, q in dropped.items() if q],
-                              "at_km": report.get("at_km"), "source": report.get("source", "simulator")})
+                              "at_km": report.get("at_km"), "source": source})
 
 
 # Helpers ----------------------------------------------------------------------
+
+def _count(q, allow_zero=False):
+    """A whole number of units: int (not bool), > 0 or >= 0."""
+    return isinstance(q, int) and not isinstance(q, bool) and (q >= 0 if allow_zero else q > 0)
+
 
 def _flight(conn, flight_id):
     f = conn.execute("SELECT * FROM flights WHERE flight_id = ?", (flight_id,)).fetchone()

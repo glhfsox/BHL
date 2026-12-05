@@ -8,7 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA = Path(__file__).with_name("schema.sql")
-DEFAULT_PATH = Path(__file__).resolve().parents[2] / "var" / "bhl.db"  # data/var/bhl.db
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_PATH = REPO_ROOT / "data" / "var" / "bhl.db"
 GENESIS = "0" * 64
 
 
@@ -20,6 +21,8 @@ def connect(path=None):
     """Open the shared file with the settings every process must use."""
     path = Path(path or os.environ.get("BHL_DB_PATH") or DEFAULT_PATH)
     if str(path) != ":memory:":
+        if not path.is_absolute():
+            path = REPO_ROOT / path  # relative paths mean the same file from any folder
         path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, isolation_level=None, timeout=5)  # autocommit; tx() opens transactions
     conn.row_factory = sqlite3.Row
@@ -42,10 +45,11 @@ def tx(conn):
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield conn
+        conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK")
+        if conn.in_transaction:  # SQLite may have rolled back already
+            conn.execute("ROLLBACK")
         raise
-    conn.execute("COMMIT")
 
 
 def _hash(prev_hash, type, request_id, flight_id, payload, at):
