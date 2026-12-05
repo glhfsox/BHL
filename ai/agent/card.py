@@ -25,6 +25,51 @@ def check_line(c: dict) -> str:
     return f"{c['check']} FAILED ({detail})"
 
 
+def lost(flight: dict) -> str:
+    """F-3 (fiber_break, at 6.1 km): flight_id, cause and at_km of a lost flight."""
+    where = "" if flight["at_km"] is None else f", at {flight['at_km']:g} km"
+    return f"{flight['flight_id']} ({flight['cause'] or 'cause unknown'}{where})"
+
+
+def amounts(load: dict) -> str:
+    return ", ".join(f"{qty} {sku}" for sku, qty in load.items() if qty) or "nothing"
+
+
+def flight_card(kind: str, report: dict, flight: dict, cargo: dict, request: dict, drone_status: str, held: bool) -> str:
+    """The end of a flight as the operator reads it at their next command.
+
+    kind: flight_report or flight_overdue. report: the event's payload. flight: the flights row. cargo: {sku: loaded}.
+    request: a state.request() row after the report. held: the agent has just held the request (loss limit).
+    """
+    fid, rid = flight["flight_id"], request["request_id"]
+    left = amounts({i["sku"]: i["still_needed"] for i in request["items"]})
+    head = f"{fid} → {plain(request['sender'] or rid)} · request {rid} · {flight['drone_id']} · {flight['spool_type_id']}"
+    if kind == "flight_overdue":
+        lines = [
+            f"FLIGHT OVERDUE   {head}",
+            f"Expected: {report.get('expected_min') or '?'} min, no report since",
+            f"Confirm:  /outcome {fid} delivered|lost|returned [cause]",
+        ]
+        return "```\n" + "\n".join(lines) + "\n```"
+    outcome, dropped = report["outcome"], {d["sku"]: d["qty"] for d in report.get("dropped") or []}
+    lines = [f"FLIGHT {outcome.upper()}   {head} · reported by {report.get('source') or '?'}"]
+    if outcome == "lost":
+        lines.append(f"Lost:      {lost(flight)}: {amounts(cargo)}, the spool and drone {flight['drone_id']}")
+    elif outcome == "returned":
+        why = f" ({report['cause']})" if report.get("cause") else ""
+        lines.append(f"Returned:  {amounts(cargo)} back in stock{why}")
+    else:
+        lines.append(f"Dropped:   {amounts(dropped)} of {amounts(cargo)}")
+    state = "on hold" if request["held"] else request["state"]
+    lines.append(f"Now:       request {rid} {state}, still needed: {left} · drone {flight['drone_id']} {drone_status}")
+    if held:
+        lines.append(f"Next:      {request['lost_flights']} flights lost to this place: the agent will not propose {rid}"
+                     f" again; /release {rid} to try anyway")  # fmt: skip
+    elif request["state"] != "closed" and not request["held"]:
+        lines.append("Next:      back in the queue: /next plans a new flight")
+    return "```\n" + "\n".join(lines) + "\n```"
+
+
 def card(request: dict, proposal: dict, result: dict, on_hand: dict, attempt: str, place: str) -> str:
     """request: a state.request() row. result: state.check(). on_hand: {sku: amount} before this flight.
 
@@ -58,7 +103,7 @@ def card(request: dict, proposal: dict, result: dict, on_hand: dict, attempt: st
     lines += ["Checks:    " + first, *("           " + line for line in rest)]
     if request["lost_flights"]:
         limit = " (loss limit reached)" if request["loss_limit_reached"] else ""
-        lines.append(f"Warning:   {request['lost_flights']} flights lost to this place{limit}")
+        lines.append(f"Warning:   {request['lost_flights']} flights lost to this place{limit}; last {lost(request['last_loss'])}")
     stock = ", ".join(f"{sku} {on_hand.get(sku, 0)} → {on_hand.get(sku, 0) - qty}" for sku, qty in load.items())
     inbox = ", ".join(map(str, request["inbox"])) or "none linked"
     lines.append(f"Sources:   inbox {inbox} · stock: {stock}")

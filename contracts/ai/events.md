@@ -22,6 +22,8 @@ One `/next` of the operator is a **round**: up to three proposals, each approved
 - `reason_tag`: `skip` (the request is hidden from the agent's queue for 10 minutes or until a later `request_updated`, `request_released` or `skip_cleared`), `drone_unavailable` (followed by the store's `drone_unavailable` event), `hold` (followed by `request_held`), `other` (`reason_text` holds the operator's words; empty for the other tags). The rejection is written first; when the store then refuses the hold or the status change, the rejection stays and no store event follows.
 - `state` of `round_ended`: `approved`, `exhausted` (three rejections), `nothing_to_propose`, `failed` (two unusable proposals in a row, or the model could not be asked: Ollama down or not answering within 120 s, or the queue too big for its window), `cancelled`. A `round_started` without a `round_ended` means the agent stopped mid-round.
 
+The agent also holds a request through the store when a lost flight brings that place to the knowledge base's `loss_limit`: `request_held` with `reason` `agent: <n> flights lost to this place`. `/release` is the operator's explicit retry.
+
 The operator's commands write store events, and one of ours: `/outcome F-7 lost fiber_break` → `flight_report` (source `operator`), `/release R-12` → `request_released` when it is held, else `skip_cleared` when it is skipped (neither: nothing is written), `/drone D-3 ready` → `drone_ready` / `drone_unavailable`.
 
 ## Example: one round, first proposal rejected, second approved

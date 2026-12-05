@@ -312,3 +312,92 @@ def test_a_model_that_cannot_be_asked_ends_the_round_as_failed(db) -> None:
     assert round.state is State.FAILED and operator.asked == []
     assert operator.said == ["No usable proposal: the model did not answer: Failed to connect to Ollama"]
     assert [(kind, p.get("state")) for kind, p in events(db, *ROUND)][-1] == ("round_ended", "failed")
+
+
+# Flight cards, /why, /report ------------------------------------------------------------------------------------
+
+
+def lose(db, flight: str) -> None:
+    dispatch.outcome(db, f"{flight} lost fiber_break")
+
+
+def test_a_flight_that_ends_gets_one_card(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    store.approve_flight(db, "R-1", "D-1", "spool-10km", {"tourniquet": 2})
+    seen = dispatch.last_event(db)
+    dispatch.outcome(db, "F-1 delivered")
+    cards, seen = dispatch.reports(db, seen)
+    assert len(cards) == 1 and "FLIGHT DELIVERED   F-1 → Birch-2 · request R-1 · D-1" in cards[0]
+    assert "Dropped:   2 tourniquet of 2 tourniquet" in cards[0] and "R-1 closed" in cards[0]
+    assert dispatch.reports(db, seen) == ([], seen)
+
+
+def test_an_overdue_flight_asks_the_operator_to_confirm(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    store.approve_flight(db, "R-1", "D-1", "spool-10km", {"tourniquet": 2})
+    store.start_flight(db, "F-1", 7.4)
+    store.mark_overdue(db, "F-1")
+    (text,), _ = dispatch.reports(db, 0)
+    assert "FLIGHT OVERDUE   F-1" in text and "Confirm:  /outcome F-1 delivered|lost|returned [cause]" in text
+
+
+def test_the_second_loss_to_one_place_holds_the_request(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    store.approve_flight(db, "R-1", "D-1", "spool-10km", {"tourniquet": 2})
+    lose(db, "F-1")
+    (first,), seen = dispatch.reports(db, 0)
+    assert "FLIGHT LOST" in first and "back in the queue" in first and not state.request(db, "R-1")["held"]
+    store.approve_flight(db, "R-1", "D-2", "spool-10km", {"tourniquet": 2})
+    lose(db, "F-2")
+    (second,), _ = dispatch.reports(db, seen)
+    assert "2 flights lost to this place: the agent will not propose R-1 again; /release R-1" in second
+    assert state.request(db, "R-1")["held"] and state.queue(db) == []
+    assert events(db, "request_held") == [("request_held", {"reason": "agent: 2 flights lost to this place"})]
+    assert dispatch.release(db, "R-1") == "R-1 is back in the queue."  # the operator's explicit retry
+    assert [r["request_id"] for r in state.queue(db)] == ["R-1"]
+    operator = Operator("approve")
+    play(db, operator, proposal(drone="D-3", tourniquet=2))
+    assert "Warning:   2 flights lost to this place (loss limit reached); last F-2 (fiber_break)" in operator.said[0]
+
+
+def test_why_tells_the_chain_from_the_message_to_the_report(db) -> None:
+    inbox = db.execute("INSERT INTO inbox (text, received_at) VALUES ('Birch-2: two tourniquets', '2026-12-05T10:00:00Z')")
+    db.commit()
+    request(db, "R-1", tourniquet=2)
+    store.save_request(db, {"id": "R-1"}, inbox_id=inbox.lastrowid)
+    play(db, Operator("approve"), proposal(tourniquet=2))
+    lose(db, "F-1")
+    text = dispatch.why(db, "F-1")
+    assert text.startswith("```\nWHY   request R-1 (asked about flight F-1)")
+    for line in [
+        f'message   inbox {inbox.lastrowid} at 2026-12-05T10:00:00Z: "Birch-2: two tourniquets"',
+        "request   from Birch-2",
+        '          2 tourniquet ("q")',
+        "proposal, attempt 1: D-1 · spool-10km · 2 tourniquet",
+        "[kb/triage.md#urgency-levels",
+        "   [kb/fleet.md#drone-types]",
+        "operator approved attempt 1 → flight F-1",
+        "F-1 lost (fiber_break), dropped: nothing — reported by operator",
+    ]:
+        assert line in text, line
+    assert all(line.startswith(("#", " ", "message", "request", "WHY", "```")) for line in text.splitlines())
+    assert [dispatch.why(db, arg) for arg in ("", "R-9", "F-9")] == ["Usage: /why R-12 or /why F-7", "No request R-9.", "No flight F-9."]
+
+
+def test_report_sums_up_the_shift(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    request(db, "R-2", TOWER, tourniquet=3)
+    store.approve_flight(db, "R-1", "D-1", "spool-10km", {"tourniquet": 2})
+    store.approve_flight(db, "R-2", "D-2", "spool-10km", {"tourniquet": 3})
+    dispatch.outcome(db, "F-1 delivered")
+    lose(db, "F-2")
+    text = dispatch.report(db)
+    for line in [
+        "Flights:   1 delivered, 1 lost",
+        "Delivered: 2 tourniquet",
+        "Lost:      F-2 (fiber_break): 3 tourniquet",
+        "Stock:     tourniquet 40 → 35 (lost 3), water_l 10 → 10",
+        "Spools:    spool-10km 5 → 3",
+        "Drones:    1 lost, 2 ready",
+    ]:
+        assert line in text, line
