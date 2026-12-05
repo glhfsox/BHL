@@ -1,0 +1,292 @@
+import json
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from store import (Refused, append_event, approve_flight, connect, events_after, hold_request, init_db,
+                   mark_overdue, release_request, report_flight, save_request, seed, set_drone_status,
+                   start_flight, verify_chain)
+
+HERE = Path(__file__).parent
+SEED = json.loads((HERE.parent / "seed" / "demo.json").read_text())
+
+R12 = {"id": "R-12", "status": "open", "sender": "Birch-2", "x_km": 4.2, "y_km": 6.1,
+       "location_source": "landmark", "location_note": "near the tree line", "casualties": 2,
+       "items": [{"sku": "tourniquet", "requested": 6, "quote": "need six tourniquets"},
+                 {"sku": "water_l", "requested": 4, "quote": "four litres of water"}]}
+
+
+class StoreTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.db = connect(Path(self.dir.name) / "bhl.db")
+        self.db.executescript((HERE / "kb_stub.sql").read_text())
+        init_db(self.db)
+        init_db(self.db)  # idempotent
+        seed(self.db, SEED)
+        self.db.execute("INSERT INTO inbox (id, text, received_at) VALUES (14, 'Base, this is Birch-2...', '2026-12-05T16:02:11Z')")
+        save_request(self.db, R12, inbox_id=14)
+
+    def tearDown(self):
+        self.db.close()
+        self.dir.cleanup()
+
+    def one(self, sql, *args):
+        return self.db.execute(sql, args).fetchone()
+
+    def state(self, rid="R-12"):
+        return self.one("SELECT * FROM v_request_state WHERE request_id = ?", rid)
+
+    def stock(self, sku):
+        return self.one("SELECT on_hand FROM v_stock WHERE sku = ?", sku)["on_hand"]
+
+    # requests
+
+    def test_save_request_marks_inbox_done_and_links_it(self):
+        self.assertEqual(self.one("SELECT status FROM inbox WHERE id = 14")["status"], "done")
+        self.assertEqual(self.one("SELECT inbox_id FROM request_messages WHERE request_id = 'R-12'")["inbox_id"], 14)
+        self.assertEqual(self.state()["state"], "open")
+        self.assertEqual(self.state()["confirmed_need"], 10)
+
+    def test_repeat_updates_request(self):
+        self.db.execute("INSERT INTO inbox (id, text, received_at) VALUES (15, 'Birch-2 again', '2026-12-05T16:04:00Z')")
+        kind = save_request(self.db, {**R12, "items": [{"sku": "tourniquet", "requested": 8, "quote": "eight"}]}, inbox_id=15)
+        self.assertEqual(kind, "updated")
+        self.assertEqual(self.one("SELECT COUNT(*) n FROM requests")["n"], 1)
+        self.assertEqual(self.one("SELECT COUNT(*) n FROM request_messages")["n"], 2)
+        self.assertEqual(self.state()["confirmed_need"], 8)
+
+    def test_save_request_rolls_back_on_bad_sku(self):
+        self.db.execute("INSERT INTO inbox (id, text, received_at) VALUES (16, 'x', '2026-12-05T16:05:00Z')")
+        bad = {**R12, "id": "R-13", "items": [{"sku": "no_such", "requested": 1, "quote": "q"}]}
+        with self.assertRaises(sqlite3.IntegrityError):
+            save_request(self.db, bad, inbox_id=16)
+        self.assertIsNone(self.one("SELECT 1 FROM requests WHERE id = 'R-13'"))
+        self.assertEqual(self.one("SELECT status FROM inbox WHERE id = 16")["status"], "pending")
+
+    def test_needs_clarification_is_never_approved(self):
+        save_request(self.db, {**R12, "id": "R-14", "status": "needs_clarification", "x_km": None, "y_km": None,
+                               "clarification": "Where are you?"})
+        with self.assertRaises(Refused) as e:
+            approve_flight(self.db, "R-14", "D-1", "spool-10km", {"tourniquet": 1})
+        self.assertEqual(e.exception.reason, "request_not_open")
+
+    def test_hold_and_release(self):
+        hold_request(self.db, "R-12", "place unreachable")
+        self.assertTrue(self.state()["held"])
+        with self.assertRaises(Refused) as e:
+            approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 1})
+        self.assertEqual(e.exception.reason, "request_held")
+        with self.assertRaises(Refused):
+            hold_request(self.db, "R-12")
+        release_request(self.db, "R-12")
+        self.assertFalse(self.state()["held"])
+        with self.assertRaises(Refused) as e:
+            release_request(self.db, "R-99")
+        self.assertEqual(e.exception.reason, "unknown_request")
+
+    # flights
+
+    def test_full_delivery_closes_request(self):
+        fid = approve_flight(self.db, "R-12", "D-3", "spool-10km", {"tourniquet": 6, "water_l": 2},
+                             payload={"round_id": "r1", "attempt": 1})
+        self.assertEqual(fid, "F-1")
+        f = self.one("SELECT * FROM flights WHERE flight_id = 'F-1'")
+        self.assertAlmostEqual(f["distance_km"], 7.406, places=3)
+        self.assertAlmostEqual(f["cargo_kg"], 2.48, places=3)
+        self.assertEqual(self.state()["state"], "in_progress")
+        self.assertEqual(self.stock("tourniquet"), 34)
+        self.assertEqual(self.one("SELECT on_hand FROM v_spools WHERE spool_type_id = 'spool-10km'")["on_hand"], 9)
+        self.assertEqual(self.one("SELECT status FROM fleet WHERE drone_id = 'D-3'")["status"], "in_flight")
+
+        start_flight(self.db, fid, 7.4)
+        report_flight(self.db, {"flight_id": fid, "outcome": "delivered", "at_km": 7.4, "source": "simulator"})
+        self.assertEqual(self.one("SELECT status FROM fleet WHERE drone_id = 'D-3'")["status"], "ready")
+        self.assertEqual(self.state()["state"], "open")  # 2 L of water still needed
+        self.assertEqual(self.state()["confirmed_need"], 2)
+
+        approve_flight(self.db, "R-12", "D-3", "spool-10km", {"water_l": 2})
+        report_flight(self.db, {"flight_id": "F-2", "outcome": "delivered"})
+        self.assertEqual(self.state()["state"], "closed")
+        with self.assertRaises(Refused) as e:
+            approve_flight(self.db, "R-12", "D-1", "spool-10km", {"water_l": 1})
+        self.assertEqual(e.exception.reason, "request_not_open")
+
+    def test_lost_writes_off_and_reopens(self):
+        fid = approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 4})
+        start_flight(self.db, fid, 7.4)
+        report_flight(self.db, {"flight_id": fid, "outcome": "lost", "cause": "fiber_break", "at_km": 6.1})
+        self.assertEqual(self.one("SELECT status FROM fleet WHERE drone_id = 'D-1'")["status"], "lost")
+        self.assertEqual(self.stock("tourniquet"), 36)
+        self.assertEqual(self.one("SELECT lost FROM v_stock WHERE sku = 'tourniquet'")["lost"], 4)
+        self.assertEqual(self.state()["state"], "open")
+        self.assertEqual(self.state()["planned_need"], 10)
+
+    def test_returned_puts_cargo_back(self):
+        fid = approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 4})
+        report_flight(self.db, {"flight_id": fid, "outcome": "returned", "cause": "wind"})
+        self.assertEqual(self.stock("tourniquet"), 40)
+        self.assertEqual(self.one("SELECT on_hand FROM v_spools WHERE spool_type_id = 'spool-10km'")["on_hand"], 9)
+
+    def test_partial_drop_returns_rest(self):
+        fid = approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 6})
+        report_flight(self.db, {"flight_id": fid, "outcome": "delivered", "dropped": [{"sku": "tourniquet", "qty": 4}]})
+        self.assertEqual(self.stock("tourniquet"), 36)
+        self.assertEqual(self.one("SELECT delivered FROM v_item_needs WHERE sku = 'tourniquet'")["delivered"], 4)
+
+    def test_report_only_once(self):
+        fid = approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 1})
+        report_flight(self.db, {"flight_id": fid, "outcome": "delivered"})
+        with self.assertRaises(Refused) as e:
+            report_flight(self.db, {"flight_id": fid, "outcome": "lost"})
+        self.assertEqual(e.exception.reason, "already_reported")
+
+    def test_overdue_then_operator_report(self):
+        fid = approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 1})
+        start_flight(self.db, fid, 5)
+        mark_overdue(self.db, fid)
+        self.assertEqual(self.state()["state"], "in_progress")
+        report_flight(self.db, {"flight_id": fid, "outcome": "lost", "cause": "unknown", "source": "operator"})
+        self.assertEqual(self.one("SELECT report_source FROM flights WHERE flight_id = ?", fid)["report_source"], "operator")
+
+    def test_refusals(self):
+        cases = [
+            (("R-99", "D-1", "spool-10km", {"tourniquet": 1}), "unknown_request"),
+            (("R-12", "D-1", "spool-10km", {"tourniquet": 7}), "over_need"),
+            (("R-12", "D-1", "spool-10km", {"bandage": 1}), "over_need"),
+            (("R-12", "D-9", "spool-10km", {"tourniquet": 1}), "unknown_drone"),
+            (("R-12", "D-1", "spool-99km", {"tourniquet": 1}), "no_spool"),
+            (("R-12", "D-1", "spool-10km", {}), "empty_cargo"),
+        ]
+        for args, reason in cases:
+            with self.subTest(reason=reason), self.assertRaises(Refused) as e:
+                approve_flight(self.db, *args)
+            self.assertEqual(e.exception.reason, reason)
+        approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 1})
+        with self.assertRaises(Refused) as e:
+            approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 1})
+        self.assertEqual(e.exception.reason, "drone_not_ready")
+        self.assertEqual(self.one("SELECT COUNT(*) n FROM flights")["n"], 1)
+
+    def test_no_stock(self):
+        self.db.execute("UPDATE stock SET initial_qty = 2 WHERE sku = 'tourniquet'")
+        with self.assertRaises(Refused) as e:
+            approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 3})
+        self.assertEqual(e.exception.reason, "no_stock")
+
+    def test_drone_maintenance(self):
+        set_drone_status(self.db, "D-2", "maintenance", "prop damaged")
+        with self.assertRaises(Refused) as e:
+            approve_flight(self.db, "R-12", "D-2", "spool-10km", {"tourniquet": 1})
+        self.assertEqual(e.exception.reason, "drone_not_ready")
+        set_drone_status(self.db, "D-2", "ready")
+        with self.assertRaises(Refused):
+            set_drone_status(self.db, "D-2", "lost")
+        types = [e["type"] for e in events_after(self.db, 0, ["drone_unavailable", "drone_ready"])]
+        self.assertEqual(types, ["drone_unavailable", "drone_ready"])
+
+    # events
+
+    def test_rejection_event_without_flight(self):
+        append_event(self.db, "proposal_rejected", request_id="R-12",
+                     payload={"reason_tag": "skip", "reason_text": "", "attempt": 1})
+        e = events_after(self.db, 0, ["proposal_rejected"])[0]
+        self.assertIsNone(e["flight_id"])
+        self.assertEqual(json.loads(e["payload"])["reason_tag"], "skip")
+
+    def test_chain_holds_and_detects_tampering(self):
+        fid = approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 1})
+        report_flight(self.db, {"flight_id": fid, "outcome": "delivered"})
+        self.assertIsNone(verify_chain(self.db))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE events SET payload = '{}' WHERE id = 2")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("DELETE FROM events")
+        # bypass the trigger to simulate tampering with the file
+        self.db.execute("DROP TRIGGER events_no_update")
+        self.db.execute("UPDATE events SET payload = '{\"x\":1}' WHERE id = 2")
+        self.assertEqual(verify_chain(self.db), 2)
+
+    def test_two_connections_share_one_chain(self):
+        other = connect(Path(self.dir.name) / "bhl.db")
+        try:
+            for i in range(5):
+                append_event(self.db, "a", payload={"i": i})
+                append_event(other, "b", payload={"i": i})
+            self.assertIsNone(verify_chain(self.db))
+        finally:
+            other.close()
+
+    # review fixes
+
+    def test_partial_update_keeps_other_fields(self):
+        save_request(self.db, {"id": "R-12", "casualties": 3})
+        r = self.one("SELECT * FROM requests WHERE id = 'R-12'")
+        self.assertEqual((r["sender"], r["x_km"], r["casualties"]), ("Birch-2", 4.2, 3))
+        self.assertEqual(self.one("SELECT COUNT(*) n FROM request_items WHERE request_id = 'R-12'")["n"], 2)
+        payload = json.loads(events_after(self.db, 0, ["request_updated"])[-1]["payload"])
+        self.assertEqual(payload["request"]["location_note"], "near the tree line")
+        self.assertEqual(len(payload["request"]["items"]), 2)
+
+    def test_empty_dropped_list_means_nothing_dropped(self):
+        fid = approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 3})
+        report_flight(self.db, {"flight_id": fid, "outcome": "delivered", "dropped": []})
+        self.assertEqual(self.one("SELECT dropped FROM flight_cargo WHERE flight_id = ?", fid)["dropped"], 0)
+        self.assertEqual(self.stock("tourniquet"), 40)
+
+    def test_bad_input_is_refused_not_integrity_error(self):
+        fid = approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 3})
+        for report in ({"dropped": [{"sku": "tourniquet", "qty": -1}]}, {"source": "sim"},
+                       {"dropped": [{"sku": "tourniquet", "qty": 1.5}]}):
+            with self.subTest(report=report), self.assertRaises(Refused) as e:
+                report_flight(self.db, {"flight_id": fid, "outcome": "delivered", **report})
+            self.assertEqual(e.exception.reason, "bad_report")
+        for qty in (1.5, 0, True):
+            with self.subTest(qty=qty), self.assertRaises(Refused) as e:
+                approve_flight(self.db, "R-12", "D-2", "spool-10km", {"tourniquet": qty})
+            self.assertEqual(e.exception.reason, "bad_quantity")
+        with self.assertRaises(Refused):
+            save_request(self.db, {"id": "R-12", "items": [{"sku": "bandage", "requested": 2.5, "quote": "q"}]})
+
+    def test_failed_commit_leaves_no_open_transaction(self):
+        from store import tx
+        self.db.execute("PRAGMA defer_foreign_keys = ON")
+        with self.assertRaises(sqlite3.IntegrityError):
+            with tx(self.db):
+                self.db.execute("PRAGMA defer_foreign_keys = ON")
+                self.db.execute("INSERT INTO flight_cargo (flight_id, sku, loaded) VALUES ('F-404', 'tourniquet', 1)")
+        self.assertFalse(self.db.in_transaction)
+        hold_request(self.db, "R-12")
+        self.assertTrue(self.state()["held"])
+
+    def test_not_closed_while_a_flight_is_in_the_air(self):
+        approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 3})
+        approve_flight(self.db, "R-12", "D-2", "spool-10km", {"tourniquet": 3})
+        report_flight(self.db, {"flight_id": "F-1", "outcome": "delivered"})
+        save_request(self.db, {"id": "R-12", "items": [{"sku": "tourniquet", "requested": 3, "quote": "three"}]})
+        self.assertEqual(self.state()["state"], "in_progress")
+        report_flight(self.db, {"flight_id": "F-2", "outcome": "delivered"})
+        self.assertEqual(self.state()["state"], "closed")
+        with self.assertRaises(Refused) as e:
+            hold_request(self.db, "R-12")
+        self.assertEqual(e.exception.reason, "request_closed")
+
+    def test_drone_status_tags(self):
+        fid = approve_flight(self.db, "R-12", "D-1", "spool-10km", {"tourniquet": 1})
+        report_flight(self.db, {"flight_id": fid, "outcome": "lost", "cause": "shot_down"})
+        with self.assertRaises(Refused) as e:
+            set_drone_status(self.db, "D-1", "ready")
+        self.assertEqual(e.exception.reason, "drone_lost")
+        with self.assertRaises(Refused) as e:
+            set_drone_status(self.db, "D-2", "ready")
+        self.assertEqual(e.exception.reason, "no_change")
+
+    def test_landmark_lookup(self):
+        row = self.one("SELECT l.x_km, l.y_km FROM landmark_aliases a JOIN landmarks l USING (name) WHERE a.alias = ?",
+                       "the tree line")
+        self.assertEqual((row["x_km"], row["y_km"]), (4.2, 6.1))
+
+
+if __name__ == "__main__":
+    unittest.main()

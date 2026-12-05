@@ -13,6 +13,7 @@ Format: `- DD-MM HH:MM · **what** — what changed for others. Affects: zones. 
 ## spdsslg — data
 - 05-12 18:17 · **Draft contracts: `inbox`, knowledge base, item catalog** — DRAFT, keys are stable, columns may change. `inbox` with `status` pending/done/failed (#35); KB rules and numbers as tables `kb_sections` (+ `kb_fts`), `urgency_levels`, `items`, `item_aliases`, `kb_params`, `drone_types`, `spool_types`, each row with `kb_ref`; written only by `data/kb/load_kb.py` from `data/kb/*.md`. spdsslg owns the item catalog (#31). One SQLite file at `BHL_DB_PATH` (default `data/var/bhl.db`), all local, no Docker. Store tables join on `items.sku`, `drone_types.type_id`, `spool_types.type_id`. Affects: ai, data, frontend. Where: contracts/data/inbox.md, contracts/data/knowledge-base.md.
 
-## SviatoslavShpylovyi — backend
+## SviatoslavShpylovyi — data
+- 05-12 18:30 · **Draft contract: SQLite store (requests, fleet, flights, events)** — DRAFT, names stable. Tables `requests`, `request_items`, `request_messages`, `landmarks`, `landmark_aliases`, `stock`, `fleet`, `spools`, `flights`, `flight_cargo`, `events` (hash chain, `flight_id` nullable) and views `v_item_needs`, `v_request_state`, `v_stock`, `v_spools`, `v_flights_live`. Other zones write only through `store.*` functions (`save_request`, `approve_flight`, `hold_request`, `set_drone_status`, `report_flight`, `append_event`, …), which raise `store.Refused(reason)`. Init: `python -m store init --seed seed/demo.json` after the KB loader. Affects: ai, data, frontend. Where: contracts/data/store.md, data/store/.
 
 ## oshuptar — backend, frontend, presentation
