@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS drone_types (type_id TEXT PRIMARY KEY, name TEXT NOT 
 CREATE TABLE IF NOT EXISTS spool_types (type_id TEXT PRIMARY KEY, length_km REAL NOT NULL, weight_kg REAL NOT NULL,
   slack_factor REAL NOT NULL, spent INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'assumed', kb_ref TEXT NOT NULL);
 -- inbox is spdsslg's too (contracts/data/inbox.md); the store links requests to it.
-CREATE TABLE IF NOT EXISTS inbox (id INTEGER PRIMARY KEY, text TEXT NOT NULL, sender TEXT, kind TEXT,
+CREATE TABLE IF NOT EXISTS inbox (id INTEGER PRIMARY KEY, text TEXT NOT NULL, kind TEXT,
   received_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
   error TEXT, processed_at TEXT);
 INSERT OR IGNORE INTO urgency_levels (id, points, description, kb_ref) VALUES

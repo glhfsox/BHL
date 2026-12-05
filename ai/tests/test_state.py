@@ -162,3 +162,22 @@ def test_check_tells_the_model_about_an_id_that_does_not_exist(db, change: dict,
     request(db, "R-nowhere", place=None, tourniquet=1)
     with pytest.raises(Unusable, match=message):
         state.check(db, proposal(tourniquet=1) | change)
+
+
+def _rejected(db, rid: str, text: str, tag: str = "other") -> None:
+    payload = {"proposal": proposal(rid, tourniquet=1), "reason_tag": tag, "reason_text": text}
+    store.append_event(db, "proposal_rejected", request_id=rid, payload=payload)
+
+
+def test_history_keeps_the_operators_last_three_reasons_per_request(db) -> None:
+    for rid in ("R-1", "R-2", "R-3"):
+        request(db, rid, tourniquet=1)
+    for n in range(1, 5):
+        _rejected(db, "R-1", f"reason {n}")
+    _rejected(db, "R-2", "wind from the east")
+    _rejected(db, "R-2", "", tag="skip")
+    found = state.history(db, ["R-1", "R-2", "R-3"])
+    assert [h["text"] for h in found["R-1"]] == ["reason 4", "reason 3", "reason 2"]
+    assert found["R-2"] == [{"at": found["R-2"][0]["at"], "text": "wind from the east", "drone_id": "D-1",
+                             "items": {"tourniquet": 1}}]  # fmt: skip
+    assert found["R-3"] == [] and state.history(db, []) == {}

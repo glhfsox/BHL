@@ -4,6 +4,7 @@ Plain SQL on the shared SQLite file (contracts/data/store.md, knowledge-base.md)
 `db` is a connection from store.connect(): rows are sqlite3.Row.
 """
 
+import json
 from datetime import UTC, datetime, timedelta
 
 from .numbers import KBError, Unusable, distance, flight_checks, rule, score
@@ -87,6 +88,27 @@ def request(db, request_id: str, now: datetime | None = None) -> dict:
     """One request as queue() shows it, also when it is not in the queue (held, skipped, nothing left to send)."""
     now = (now or datetime.now(UTC)).astimezone(UTC)
     return _row(db, _one(db, _REQUEST + " WHERE r.id = ?", request_id, "request"), _params(db), now)
+
+
+def history(db, request_ids: list[str], last: int = 3) -> dict[str, list[dict]]:
+    """What the operator wrote when rejecting proposals for these requests ("Other reason…"), newest first.
+
+    Rejections without words are left out: a skip expires, a hold ends with /release, a drone comes back with /drone.
+    """
+    found = {rid: [] for rid in request_ids}
+    rows = db.execute(
+        f"SELECT request_id, at, payload FROM events WHERE type = 'proposal_rejected'"
+        f" AND request_id IN ({','.join('?' * len(request_ids))}) ORDER BY id DESC",
+        request_ids,
+    )
+    for row in rows:
+        payload = json.loads(row["payload"])
+        if payload.get("reason_text") and len(found[row["request_id"]]) < last:
+            proposal = payload["proposal"]
+            found[row["request_id"]].append(
+                {"at": row["at"], "text": payload["reason_text"], "drone_id": proposal["drone_id"], "items": proposal["items"]}
+            )
+    return found
 
 
 def drones(db) -> list[dict]:
