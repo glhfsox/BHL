@@ -119,6 +119,11 @@ class Round:
         else:
             self.attempt, self.state = self.attempt + 1, State.COMPOSING
 
+    def reason_dropped(self) -> None:
+        """The proposal was decided on the other side while the operator typed a reason: the round follows that."""
+        self._expect(State.AWAITING_REASON)
+        self.state = State.AWAITING_DECISION
+
     def cancel(self) -> None:
         if not self.ended:
             self.state = State.CANCELLED

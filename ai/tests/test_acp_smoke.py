@@ -123,3 +123,29 @@ def test_a_flight_that_ends_shows_its_card_and_the_second_loss_holds_the_request
     assert operator.said[1].startswith("```\nFLIGHT LOST   F-2 → Birch-2 · request R-1")
     assert "Next:      R-1 is on hold: 2 flights lost to its place. The agent will not propose it" in operator.said[1]
     assert "Requests:  1 open; on hold 1" in operator.said[2] and len(operator.said) == 3  # F-1 ended before: no card
+
+
+class Elsewhere(Operator):
+    """The dialog stays open while a UI decides the card (#71); the agent then withdraws it with $/cancel_request."""
+
+    def __init__(self, db_path: Path) -> None:
+        super().__init__()
+        self.db_path, self.withdrawn = db_path, False
+
+    async def request_permission(self, session_id, tool_call, options, **kwargs) -> RequestPermissionResponse:
+        db = store.connect(self.db_path)
+        store.decide(db, store.open_proposals(db)[0]["id"], "approve", via="ui")
+        db.close()
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            self.withdrawn = True
+            raise
+        raise AssertionError("the dialog was never withdrawn")
+
+
+def test_a_card_decided_in_the_ui_is_withdrawn_from_the_ide(tmp_path) -> None:
+    operator = Elsewhere(ready(tmp_path))
+    assert talk(operator, operator.db_path, "/next", proposals=[proposal(tourniquet=2)]) == ["end_turn"]
+    assert operator.withdrawn and operator.closed == ["failed"]
+    assert operator.said[-1] == "Decided in the UI: approved, flight F-1 created."

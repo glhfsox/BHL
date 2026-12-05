@@ -228,7 +228,7 @@ Thresholds marked "target" are proposals to confirm after the first measurement.
 **System**
 
 - S1. With Wi-Fi off, the full demo scenario runs end to end; processes connect only to localhost.
-- S2. The agent starts from `~/.jetbrains/acp.json` in a JetBrains IDE, and every operator action is done from the IDE chat.
+- S2. The agent starts from `~/.jetbrains/acp.json` in a JetBrains IDE, and every operator action can be done from the IDE chat. A UI can decide the same proposals and start a round without the IDE: both sides write a decision through `store.decide`, so a proposal is decided once (contracts/ai/events.md, "From a UI").
 - S3. For any proposal, `/why` shows the chain message → request → score terms → checks → decision → flight → report, each with its source. Every event stores the hash of the previous one.
 - S4. The docs describe the dataset; each zone's `check.sh` passes on a fresh clone without the model.
 

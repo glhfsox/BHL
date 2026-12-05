@@ -90,14 +90,20 @@ class DispatchAgent(Agent):
             session_id=session_id,
             update=ToolCallStart(tool_call_id=call_id, title=title, kind="execute", status="pending"),
         )
-        answer = await self._conn.request_permission(
-            session_id=session_id,
-            tool_call=ToolCallUpdate(tool_call_id=call_id, title=title),
-            options=[
-                PermissionOption(option_id=key, name=name, kind="allow_once" if key == "approve" else "reject_once")
-                for key, name in dispatch.OPTIONS.items()
-            ],
-        )
+        try:
+            answer = await self._conn.request_permission(
+                session_id=session_id,
+                tool_call=ToolCallUpdate(tool_call_id=call_id, title=title),
+                options=[
+                    PermissionOption(option_id=key, name=name, kind="allow_once" if key == "approve" else "reject_once")
+                    for key, name in dispatch.OPTIONS.items()
+                ],
+            )
+        except asyncio.CancelledError:  # decided on the other side (#71): the SDK withdraws the dialog, $/cancel_request
+            await self._conn.session_update(
+                session_id=session_id, update=ToolCallProgress(tool_call_id=call_id, status="failed")
+            )
+            raise
         choice = answer.outcome.option_id if isinstance(answer.outcome, AllowedOutcome) else None
 
         async def done(ok: bool) -> None:  # an approval is complete only once the store has created the flight
