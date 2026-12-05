@@ -20,7 +20,7 @@ Writes use `BEGIN IMMEDIATE` and keep transactions short.
 
 | Who | Does |
 |---|---|
-| Message generator (spdsslg) | inserts rows with `status = 'pending'` |
+| Message generator (spdsslg) | inserts rows with `status = 'pending'`: `python3 data/generator/gen.py live` or `burst N` ([labelled-messages.md](labelled-messages.md)) |
 | Voice input (later) | inserts rows the same way |
 | Intake processor (oshuptar) | reads `pending` rows in `id` order; sets `done` in the **same transaction** that writes the request (#35); on failure increments `attempts` and stores `error` |
 | Dashboard (spdsslg) | reads |
