@@ -1,0 +1,18 @@
+[project]
+name = "bhl-ai"
+version = "0.1.0"
+description = "Local agents: intake processor and dispatch agent"
+requires-python = ">=3.11"
+dependencies = ["agent-client-protocol"]
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
