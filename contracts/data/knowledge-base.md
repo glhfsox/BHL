@@ -1,7 +1,7 @@
 # Contract: knowledge base and item catalog — DRAFT
 
-> **Status: draft, not final.** Owner: spdsslg (`data/`). Table names and the main keys (`items.sku`, `drone_types.type_id`, `spool_types.type_id`, `kb_sections.id`) are what others should code against; columns and numbers may still change. Open points are listed at the end.
-> Answers #31 (who owns the item catalog: spdsslg) and #32 (rules as data). Fits the store proposal in #33.
+> **Status: draft.** Owner: spdsslg (`data/`). Settled: the file format, the table names, the keys (`items.sku`, `drone_types.type_id`, `spool_types.type_id`, `kb_sections.id`), section ids, `source`, section hashes. Still open: the numbers, and the points at the end.
+> Answers #31 (who owns the item catalog: spdsslg) and #32 (rules as data). Fits the store contract in [store.md](store.md).
 
 ## Idea
 
@@ -14,7 +14,14 @@ The rules the dispatch agent cites, and the numbers its code uses, are written b
 
 ## Source format (`data/kb/*.md`)
 
-Each section has an explicit, stable id in its heading: `{#slug}`. Its id in the database is `kb/<file>#<slug>`. Ids never change once they exist (they end up in the audit log).
+Markdown with one optional fenced `toml` block per section (settled: markdown, not TOML only, because citations and the dataset documentation open as readable pages).
+
+Every file has the same structure:
+- `# Title` once, then sections.
+- Each section starts with `## Heading {#slug}`. The slug is `[a-z0-9-]+` and is the section's permanent id. Its id in the database is `kb/<file>#<slug>`, as text (settled). Ids never change once they exist: they end up on the proposal card and in the audit log.
+- Below the heading: prose (the rule, why, where the numbers come from), then at most one `toml` block.
+- A `toml` block may only use `[[urgency_levels]]`, `[[items]]`, `[[drone_types]]`, `[[spool_types]]`, `[params]`. Each row it holds gets `kb_ref` = the section's id.
+- The loader never reads values from the prose; the prose is stored as it is.
 
 ````markdown
 ## Urgency levels {#urgency-levels}
@@ -45,7 +52,7 @@ casualty_cap    = { value = 50, unit = "points" }
 ````
 
 - A `toml` block is optional: a section can be text only.
-- `source` defaults to `"assumed"` when a value does not give one.
+- `source` (text, settled) says where a value comes from: `"assumed"` for our own guess, or a reference such as `"manufacturer spec"`. It defaults to `"assumed"`.
 - Planned files: `triage.md` (urgency, casualties, waiting, how terms combine, tie-break), `catalog.md` (items), `fleet.md` (drone and spool types, distance), `operations.md` (loss limit, partial delivery, overdue).
 
 ## Tables
@@ -56,18 +63,22 @@ Eight tables plus one search index. All are written only by the loader; everyone
 
 ```sql
 CREATE TABLE kb_sections (
-  id     TEXT PRIMARY KEY,     -- 'kb/triage.md#urgency-levels'
-  file   TEXT NOT NULL,        -- 'kb/triage.md'
-  slug   TEXT NOT NULL,        -- 'urgency-levels'
-  title  TEXT NOT NULL,        -- 'Urgency levels'
-  text   TEXT NOT NULL         -- section text, toml block removed
+  id        TEXT PRIMARY KEY,  -- 'kb/triage.md#urgency-levels'
+  file      TEXT NOT NULL,     -- 'kb/triage.md'
+  slug      TEXT NOT NULL,     -- 'urgency-levels'
+  title     TEXT NOT NULL,     -- 'Urgency levels'
+  text      TEXT NOT NULL,     -- section text, toml block removed
+  hash      TEXT NOT NULL,     -- sha256 (first 12 hex) of the section's raw markdown, toml block included
+  loaded_at TEXT NOT NULL      -- ISO-8601 UTC of the load that last changed this row
 );
 CREATE VIRTUAL TABLE kb_fts USING fts5(title, text, content = 'kb_sections', content_rowid = 'rowid');
 ```
 
-| id | file | slug | title | text |
-|---|---|---|---|---|
-| kb/triage.md#urgency-levels | kb/triage.md | urgency-levels | Urgency levels | A request takes the level of its most urgent item... |
+| id | file | slug | title | text | hash | loaded_at |
+|---|---|---|---|---|---|---|
+| kb/triage.md#urgency-levels | kb/triage.md | urgency-levels | Urgency levels | A request takes the level of its most urgent item... | 3f9a0c1d22be | 2026-12-05T16:40:00Z |
+
+**Rule version (settled).** `hash` changes when the section's text or any of its numbers change, because the numbers live in its `toml` block. Whoever logs a score or a check records the section with its hash, e.g. `kb/triage.md#casualties@3f9a0c1d22be`, so an old proposal still shows which version of a rule it used; git keeps the old text. A version of the whole knowledge base, if needed, is a hash of all section hashes; nothing extra is stored.
 
 `search_kb` (K2):
 ```sql
@@ -116,7 +127,7 @@ CREATE TABLE items (
 | water_l | Drinking water | l | 1.0 | water_food | assumed | kb/catalog.md#water-food |
 | ammo_556_box | 5.56 ammunition, box of 30 | box | 0.5 | ammunition | assumed | kb/catalog.md#ammunition |
 
-The score cites the level's `kb_ref` (`items → urgency_levels.kb_ref`); `items.kb_ref` cites the item description.
+Every item has exactly one urgency level. Two required foreign keys (settled): `urgency_level` → the level, which the score cites (`items → urgency_levels.kb_ref`); `kb_ref` → the catalog section that describes the item (what it is, its unit, where the weight comes from).
 
 ### `item_aliases` — words that mean an item (intake, later voice)
 
@@ -231,8 +242,9 @@ CREATE TABLE spool_types (
 
 ## Open points (not settled)
 
-1. **Section id format.** Proposed `kb/<file>#<slug>` with explicit `{#slug}` in the heading. Alternative: numbered sections (`§2`), which shift when a section is inserted.
-2. **`source` vs `assumed`.** This draft uses `source TEXT` (`assumed` or a citation); #33 proposes `assumed INTEGER 0/1`. One of them.
-3. **Rule version.** Proposed: the loader stores a hash of all KB files, and each logged score records the version it used, so old proposals still explain themselves after a rule changes. Needs the store (#33) and the dispatch agent (#32).
-4. **Landmarks (#29).** Not in this contract; asked of the store. If the store takes it, the same pattern as `item_aliases` is suggested.
-5. **The numbers** are the starting guesses from #32 and are all `assumed`.
+1. **Loader on re-run.** As written above under "Loader rules": update in place, refuse to remove what the store still uses, rebuild the search index. To be confirmed.
+2. **Drone and spool types are not linked.** Any spool fits any drone; the weight check (cargo + spool ≤ payload) decides per flight. A fit table only if a real drone cannot mount some spool. To be confirmed.
+3. **#40 rules.** Whether the knowledge base adds rules for scoring a `needs_clarification` request and for when waiting time starts. Not decided.
+4. **The numbers** are the starting guesses from #32 and are all `assumed`.
+
+Landmarks (#29) are in the store ([store.md](store.md)), not here.
