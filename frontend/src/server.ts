@@ -55,10 +55,6 @@ export default {
         const { recoverInbox } = await import("./monitor/recover-inbox.server");
         return recoverInbox(request, url);
       }
-      if (url.pathname.startsWith("/api/dev/")) {
-        const { handleDev } = await import("./dev/dev-api.server");
-        return handleDev(request, url);
-      }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);
