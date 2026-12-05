@@ -252,7 +252,8 @@ def reports(db, cursor: int) -> tuple[list[str], int]:
         cargo = dict(db.execute("SELECT sku, loaded FROM flight_cargo WHERE flight_id = ?", (flight["flight_id"],)).fetchall())
         drone = db.execute("SELECT status FROM fleet WHERE drone_id = ?", (flight["drone_id"],)).fetchone()["status"]
         report = json.loads(event["payload"])
-        cards.append(flight_card(event["type"], report, flight, cargo, request, drone, held.pop(request["request_id"], None)))
+        note = held.pop(request["request_id"], None) if event["type"] == "flight_report" else None  # overdue cards have no Next
+        cards.append(flight_card(event["type"], report, flight, cargo, request, drone, note))
     return cards + list(held.values()), cursor
 
 

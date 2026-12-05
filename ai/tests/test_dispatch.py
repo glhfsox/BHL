@@ -375,6 +375,20 @@ def test_losses_before_the_session_still_hold(db) -> None:
     assert dispatch.reports(db, seen) == ([note], seen)
 
 
+def test_an_overdue_card_does_not_take_the_hold_note(db) -> None:
+    request(db, "R-1", tourniquet=6)
+    store.approve_flight(db, "R-1", "D-1", "spool-10km", {"tourniquet": 2})
+    lose(db, "F-1")
+    seen = dispatch.last_event(db)
+    store.approve_flight(db, "R-1", "D-2", "spool-10km", {"tourniquet": 2})
+    store.approve_flight(db, "R-1", "D-3", "spool-10km", {"tourniquet": 2})
+    store.start_flight(db, "F-2", 7.4)
+    store.mark_overdue(db, "F-2")
+    lose(db, "F-3")
+    (overdue, lost), _ = dispatch.reports(db, seen)
+    assert "FLIGHT OVERDUE   F-2" in overdue and "Next:      R-1 is on hold: 2 flights lost to its place." in lost
+
+
 def test_a_card_says_nothing_is_left_to_plan_while_the_rest_is_in_the_air(db) -> None:
     request(db, "R-1", tourniquet=4)
     store.approve_flight(db, "R-1", "D-1", "spool-10km", {"tourniquet": 2})
