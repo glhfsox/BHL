@@ -1,0 +1,47 @@
+{
+  "name": "happy_path",
+  "description": "Three flights, all delivered via fallback",
+  "seed": 1,
+  "fallback": "delivered",
+  "flights": [
+    {
+      "at_min": 0,
+      "flight": {
+        "flight_id": "F-1",
+        "request_id": "R-1",
+        "drone_id": "D-1",
+        "distance_km": 10.0,
+        "speed_kmh": 60,
+        "cargo": [{"sku": "water_l", "qty": 2}]
+      }
+    },
+    {
+      "at_min": 1,
+      "flight": {
+        "flight_id": "F-2",
+        "request_id": "R-2",
+        "drone_id": "D-2",
+        "distance_km": 5.0,
+        "speed_kmh": 60,
+        "cargo": [{"sku": "bandage", "qty": 1}]
+      }
+    },
+    {
+      "at_min": 2,
+      "flight": {
+        "flight_id": "F-3",
+        "request_id": "R-3",
+        "drone_id": "D-3",
+        "distance_km": 15.0,
+        "speed_kmh": 60,
+        "cargo": [{"sku": "medical_kit", "qty": 3}]
+      }
+    }
+  ],
+  "outcomes": [],
+  "expect": [
+    {"flight_id": "F-1", "outcome": "delivered", "at_km": 10.0},
+    {"flight_id": "F-2", "outcome": "delivered", "at_km": 5.0},
+    {"flight_id": "F-3", "outcome": "delivered", "at_km": 15.0}
+  ]
+}

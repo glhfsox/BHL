@@ -1,0 +1,55 @@
+{
+  "name": "two_losses_same_destination",
+  "description": "Two flights to R-20 lost via rule with times: 2, third delivered",
+  "seed": 2,
+  "fallback": "delivered",
+  "flights": [
+    {
+      "at_min": 0,
+      "flight": {
+        "flight_id": "F-1",
+        "request_id": "R-20",
+        "drone_id": "D-1",
+        "distance_km": 10.0,
+        "speed_kmh": 60,
+        "cargo": [{"sku": "water_l", "qty": 2}]
+      }
+    },
+    {
+      "at_min": 1,
+      "flight": {
+        "flight_id": "F-2",
+        "request_id": "R-20",
+        "drone_id": "D-2",
+        "distance_km": 10.0,
+        "speed_kmh": 60,
+        "cargo": [{"sku": "water_l", "qty": 2}]
+      }
+    },
+    {
+      "at_min": 2,
+      "flight": {
+        "flight_id": "F-3",
+        "request_id": "R-20",
+        "drone_id": "D-3",
+        "distance_km": 10.0,
+        "speed_kmh": 60,
+        "cargo": [{"sku": "water_l", "qty": 2}]
+      }
+    }
+  ],
+  "outcomes": [
+    {
+      "match": {"request_id": "R-20"},
+      "outcome": "lost",
+      "cause": "battery_failure",
+      "at_fraction": 0.5,
+      "times": 2
+    }
+  ],
+  "expect": [
+    {"flight_id": "F-1", "outcome": "lost", "at_km": 5.0},
+    {"flight_id": "F-2", "outcome": "lost", "at_km": 5.0},
+    {"flight_id": "F-3", "outcome": "delivered", "at_km": 10.0}
+  ]
+}
