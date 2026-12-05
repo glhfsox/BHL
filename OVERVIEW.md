@@ -131,6 +131,8 @@ needs_clarification ──answered──► open ──approved──► in_prog
                                     └── lost, returned, or delivered in part
 ```
 
+A `needs_clarification` request with a location, some items whose quantity is known and at least one item without a quantity can send the known items: the approval splits it in one transaction, the clear part becomes `open` and flies, the unclear items wait in a new `needs_clarification` request (`R-12` → `R-12.1`).
+
 ### Flight reports and failed missions
 
 A report is one event per finished flight: outcome (`delivered`, `lost`, `returned`), what was dropped, the cause, the source (simulator or operator).
@@ -238,7 +240,7 @@ Thresholds marked "target" are proposals to confirm after the first measurement.
 **Intake processor** (oshuptar)
 
 - I1. Each inbox message becomes one request with who, where, what, how many, casualties; each field carries a quote from the message.
-- I2. A message without a location or a quantity becomes `needs_clarification` with the missing field and a draft question, and is never proposed.
+- I2. A message without a location or a quantity becomes `needs_clarification` with the missing field and a draft question. Without a location it is never proposed; an item without a quantity is never loaded, and the items whose quantity is known can fly: approving them splits the request, and the unclear items wait in a new request (`R-12.1`, #40).
 - I3. A repeat from the same sender while the request is open updates it; no second request appears.
 - I4. On the held-out set: field accuracy ≥ 85 % and ≤ 5 s per message on the demo laptop (target).
 - I5. Uses the same Ollama model as the dispatch agent; starts with one command.

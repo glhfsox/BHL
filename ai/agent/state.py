@@ -32,6 +32,10 @@ _SKIPPED = """EXISTS (SELECT 1 FROM events e
                          AND NOT EXISTS (SELECT 1 FROM events u  -- by id: times tie within a second
                                           WHERE u.request_id = r.id AND u.type IN ('request_updated', 'request_released', 'skip_cleared')
                                             AND u.id > e.id))"""
+# The request may fly: open or in progress, or (#40) a needs_clarification one whose clear part store.split_and_approve
+# can send, because it names an item without a quantity. Place, clear need and holds are checked beside this.
+_FLIES = """(s.state IN ('open', 'in_progress')
+             OR s.state = 'needs_clarification' AND EXISTS (SELECT 1 FROM request_unclear_items u WHERE u.request_id = r.id))"""
 
 
 def _skip_start(now: datetime) -> str:
@@ -50,8 +54,15 @@ def _row(db, r, params: dict, now: datetime) -> dict:
     if received.tzinfo is None:
         received = received.replace(tzinfo=UTC)  # the contracts say UTC; a missing "Z" must not empty the queue
     waiting = int((now - received).total_seconds() // 60)
+    unclear = db.execute(
+        """SELECT u.sku, u.quote, u.question, l.id, l.points, l.kb_ref
+           FROM request_unclear_items u JOIN items i ON i.sku = u.sku JOIN urgency_levels l ON l.id = i.urgency_level
+           WHERE u.request_id = ? ORDER BY u.sku""",
+        (r["id"],),
+    ).fetchall()
     # The level is that of what is still to send: tourniquets already in the air do not keep water on top.
-    levels = [i for i in items if i["still_needed"]]
+    # An item named without a quantity still counts (kb/triage.md#unclear-items).
+    levels = [i for i in items if i["still_needed"]] + unclear
     last_loss = db.execute(
         "SELECT flight_id, cause, at_km FROM flights WHERE status = 'lost' AND dest_x_km = ? AND dest_y_km = ?"
         " ORDER BY ended_at DESC, flight_id DESC LIMIT 1",
@@ -74,19 +85,21 @@ def _row(db, r, params: dict, now: datetime) -> dict:
         "loss_limit_reached": r["lost_flights"] >= params["loss_limit"]["value_num"],
         "last_loss": dict(last_loss) if last_loss else None,  # {flight_id, cause, at_km} of the latest one
         "items": [{key: i[key] for key in shown} for i in items],
+        "unclear": [{key: u[key] for key in ("sku", "quote", "question")} for u in unclear],  # never loaded
         "inbox": [m["inbox_id"] for m in db.execute(
             "SELECT inbox_id FROM request_messages WHERE request_id = ? ORDER BY inbox_id", (r["id"],))],
     }  # fmt: skip
 
 
 def queue(db, now: datetime | None = None) -> list[dict]:
-    """Requests a flight can be proposed for, most urgent first: located, not held, not skipped, something to send."""
+    """Requests a flight can be proposed for, most urgent first: located, not held, not skipped, something to send,
+    open or in progress or the clear part of a needs_clarification request (_FLIES)."""
     now = (now or datetime.now(UTC)).astimezone(UTC)
     params = _params(db)
     rule(params, "tie_break", "older_first")
     requests = db.execute(
         _REQUEST
-        + f""" WHERE s.state IN ('open', 'in_progress') AND NOT s.held AND s.planned_need > 0 AND r.x_km IS NOT NULL
+        + f""" WHERE {_FLIES} AND NOT s.held AND s.planned_need > 0 AND r.x_km IS NOT NULL
              AND NOT {_SKIPPED}
            ORDER BY r.received_at, r.id""",
         (_skip_start(now),),
@@ -179,14 +192,14 @@ def check(db, proposal: dict) -> dict:
     """Every check of one proposed flight: {request_id, drone_id, spool_type_id, items: {sku: qty}}.
 
     Weight, battery, fiber and stock from numbers.py, plus what the store would refuse on approval: more than the
-    request still needs, a drone that is not ready, a request that is held or not open. Unusable (an id that does not
-    exist, a request without a place, an empty load, a quantity that is not a whole number above zero) is an answer
-    for the model, not a card for the operator.
+    request still needs, a drone that is not ready, a request that is held or may not fly (_FLIES). Unusable (an id
+    that does not exist, a request without a place, an empty load, a quantity that is not a whole number above zero) is
+    an answer for the model, not a card for the operator.
     """
     load = proposal["items"]
     request = _one(
         db,
-        "SELECT r.id, r.x_km, r.y_km, s.state, s.held FROM requests r"
+        f"SELECT r.id, r.x_km, r.y_km, s.state, s.held, {_FLIES} AS flies FROM requests r"
         " JOIN v_request_state s ON s.request_id = r.id WHERE r.id = ?",
         proposal["request_id"],
         "request",
@@ -220,7 +233,7 @@ def check(db, proposal: dict) -> dict:
         {"check": "drone", "ok": drone["status"] == "ready", "status": drone["status"]},
         {
             "check": "request",
-            "ok": request["state"] in ("open", "in_progress") and not request["held"],
+            "ok": bool(request["flies"]) and not request["held"],
             "state": request["state"],
             "held": bool(request["held"]),
         },

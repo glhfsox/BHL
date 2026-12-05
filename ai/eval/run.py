@@ -1,4 +1,4 @@
-"""The agent's real round (dispatch + model) on four small situations, against the live model; prints a table.
+"""The agent's real round (dispatch + model) on five small situations, against the live model; prints a table.
 
 Run from ai/: `uv run python -m eval.run`. Needs Ollama with OLLAMA_MODEL (default qwen3:8b) at OLLAMA_HOST.
 Every situation gets its own fresh database (KB loader, store init, seed). The model is unloaded at the end.
@@ -44,6 +44,11 @@ SITUATIONS = [
     ("operator's reason", [req("R-1", TOWER, tourniquet=2)], ["other", "approve"],
      lambda shown: f"not {shown[0]['drone_id']}: its camera is broken",
      lambda shown: len(shown) == 2 and shown[1]["drone_id"] != shown[0]["drone_id"]),
+    ("clear part of an unclear request",
+     [req("R-1", TOWER, 2, tourniquet=4) | {"status": "needs_clarification", "unclear_items": [
+         {"sku": "water_l", "quote": "and some water", "question": "How many litres of water?"}]}],
+     ["approve"], None,
+     lambda shown: shown[0]["request_id"] == "R-1" and set(shown[0]["items"]) == {"tourniquet"}),
 ]  # fmt: skip
 
 

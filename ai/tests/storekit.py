@@ -22,13 +22,16 @@ def new_db(path):
     return db
 
 
-def request(db, rid: str, place=TREE_LINE, minutes: float = 0, casualties: int = 0, status: str = "open", **items: int):
+def request(db, rid: str, place=TREE_LINE, minutes: float = 0, casualties: int = 0, status: str = "open",
+            unclear: tuple = (), **items: int):  # fmt: skip
+    """unclear: skus named without a quantity ("some water_l")."""
     x, y = place or (None, None)
     rows = [{"sku": sku, "requested": qty, "quote": "q"} for sku, qty in items.items()]
+    vague = [{"sku": sku, "quote": f"some {sku}", "question": f"How many {sku}?"} for sku in unclear]
     store.save_request(
         db,
         {"id": rid, "status": status, "sender": "Birch-2", "x_km": x, "y_km": y, "casualties": casualties,
-         "received_at": ago(minutes), "items": rows},
+         "received_at": ago(minutes), "items": rows, "unclear_items": vague},
     )  # fmt: skip
 
 

@@ -87,11 +87,15 @@ class Round:
         self._expect(State.AWAITING_DECISION)
         self.state = State.APPROVED
 
-    def refused(self, reason: str) -> None:
-        """The store refused the approved flight (the state changed meanwhile): same attempt, the model tries again."""
+    def refused(self, reason: str, remember: bool = True) -> None:
+        """The store refused the approved flight (the state changed meanwhile): same attempt, the model tries again.
+
+        remember=False when the request itself changed since the card (answered, reopened): the same flight may pass now.
+        """
         self._expect(State.AWAITING_DECISION)
         self.notes.append(reason)
-        self.refusals.append(proposal_key(self.proposal))
+        if remember:
+            self.refusals.append(proposal_key(self.proposal))
         self.proposal, self.state = None, State.COMPOSING
 
     def reject(self, tag: str) -> None:

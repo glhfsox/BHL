@@ -102,21 +102,26 @@ async def play(db, round: Round, compose, ask, say) -> None:
             title += f" — {len(bad)} checks FAILED: {', '.join(bad)}"
         choice, done = await ask(title)
         if choice == "approve":
-            flight = None
+            flight, waits = None, ""
+            flies = (db, rid, proposal["drone_id"], proposal["spool_type_id"], proposal["items"])
             try:
-                flight = store.approve_flight(
-                    db, rid, proposal["drone_id"], proposal["spool_type_id"], proposal["items"], payload=facts
-                )
+                # the state the card showed: an answer that came meanwhile is a refusal, and the model looks again
+                if request["state"] == "needs_clarification":
+                    split = store.split_and_approve(*flies, payload=facts)
+                    flight, waits = split["flight_id"], f" The unclear items wait in {split['new_request_id']}."
+                else:
+                    flight = store.approve_flight(*flies, payload=facts)
             except store.Refused as refusal:
                 payload = {**facts, "proposal": proposal, "refusal": refusal.reason, "detail": refusal.detail}
                 store.append_event(db, "proposal_refused", request_id=rid, payload=payload)
                 await say(f"The store refused this flight ({refusal}). It costs no attempt.")
-                round.refused(f"The store refused {json.dumps(proposal)}: {refusal}")
+                changed = state.request(db, rid)["state"] != request["state"]  # the same flight may pass now
+                round.refused(f"The store refused {json.dumps(proposal)}: {refusal}", remember=not changed)
                 continue
             finally:
                 await done(flight is not None)
             round.approve()
-            await say(f"Approved: flight {flight} created.")
+            await say(f"Approved: flight {flight} created.{waits}")
         elif choice in OPTIONS:
             round.reject(choice)
             if round.state is State.AWAITING_REASON:
@@ -328,6 +333,8 @@ def why(db, arg: str) -> str:
     lines.append(f"          {r['casualties'] or 0} wounded{_quote(r['casualties_quote'])}")
     items = db.execute("SELECT sku, requested, quote FROM request_items WHERE request_id = ? ORDER BY sku", (rid,))
     lines += [f"          {i['requested']} {i['sku']}{_quote(i['quote'])}" for i in items]
+    unclear = db.execute("SELECT sku, quote, question FROM request_unclear_items WHERE request_id = ? ORDER BY sku", (rid,))
+    lines += [f"          ? {u['sku']}{_quote(u['quote'])} — {plain(u['question'] or '')}" for u in unclear]
     for e in db.execute("SELECT * FROM events WHERE request_id = ? ORDER BY id", (rid,)):
         first, *more = _event(e, json.loads(e["payload"] or "{}"))
         lines.append(f"#{e['id']:<4} {e['hash'][:8]}  {e['at'][11:19]}  {first}")
