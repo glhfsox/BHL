@@ -16,3 +16,4 @@ line-length = 120
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = [".", "../data/store"]  # the store package, as contracts/data/store.md says to import it
