@@ -10,7 +10,7 @@ def plain(text) -> str:
     return " ".join(str(text).split()).replace("`", "'")
 
 
-def _check(c: dict) -> str:
+def check_line(c: dict) -> str:
     verdict = "OK" if c["ok"] else "FAILED"
     if "limit" in c:  # weight, battery, fiber
         return f"{c['check']} {c['used']:g} of {c['limit']:g} {c['unit']} {verdict}"
@@ -51,7 +51,7 @@ def card(request: dict, proposal: dict, result: dict, on_hand: dict, attempt: st
         )
     else:
         lines.append("Why:       nothing of this request is still needed")
-    checks = [_check(c) for c in result["checks"]]
+    checks = [check_line(c) for c in result["checks"]]
     lines += ["Checks:    " + " · ".join(checks[:3]), "           " + " · ".join(checks[3:])]
     if request["lost_flights"]:
         limit = " (loss limit reached)" if request["loss_limit_reached"] else ""

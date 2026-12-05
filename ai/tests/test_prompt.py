@@ -31,7 +31,8 @@ def test_one_json_line_per_request_most_urgent_first(db) -> None:
     text = snapshot(db)
     first, second = section(text, "QUEUE")
     assert first == {
-        "request_id": "R-2", "sender": "Birch-2", "location_note": None, "distance_km": 7.406, "casualties": 2,
+        "request_id": "R-2", "sender": "Birch-2", "location_note": None, "distance_km": 7.406,
+        "fiber_needed_km": {"spool-10km": 8.887}, "still_needed_kg": 4.48, "casualties": 2,
         "waiting_min": 14, "score": {"total": 127, "terms": {"life_saving": 100, "casualties": 20, "waiting_min": 7}},
         "lost_flights": 0, "loss_limit_reached": False, "rejected_before": [],
         "items": [{"sku": "tourniquet", "name": "Tourniquet", "unit_weight_kg": 0.08, "still_needed": 6},
@@ -70,3 +71,14 @@ def test_earlier_reasons_go_with_their_request(db) -> None:
     store.append_event(db, "proposal_rejected", request_id="R-1", payload=payload)
     (row,) = section(snapshot(db), "QUEUE")
     assert [(h["text"], h["drone_id"]) for h in row["rejected_before"]] == [("too windy", "D-1")]
+
+
+def test_check_text_names_only_what_failed(db) -> None:
+    request(db, "R-1", TOWER, tourniquet=1)
+    assert prompt.check_text(state.check(db, proposal(tourniquet=1))) == "all checks passed"
+    too_far = state.check(db, proposal(spool="spool-5km", tourniquet=1, water_l=3))
+    assert prompt.check_text(too_far).split("\n") == [
+        "weight 3.58 of 3 kg FAILED",
+        "stock FAILED (on hand: 0 spool-5km)",
+        "need FAILED (still needed: 0 water_l)",
+    ]

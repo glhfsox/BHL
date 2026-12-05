@@ -1,7 +1,7 @@
 """One /next round and the operator's commands, on the shared store (contracts/data/store.md).
 
 No ACP here. The caller gives three functions: compose(db, round) returns the next proposal or None (the model, or a
-list from a file until the model is wired), ask(title) returns the operator's option id or None when the dialog was
+list from a file in tests), ask(title) returns the operator's option id or None when the dialog was
 cancelled, say(text) writes to the chat. Events this module appends: contracts/ai/events.md.
 """
 
@@ -12,8 +12,8 @@ import store
 
 from . import state
 from .card import card, failed, plain
-from .numbers import Unusable
-from .round import Round, State
+from .numbers import ModelDown, Unusable
+from .round import MAX_STRIKES, Round, State
 
 OPTIONS = {  # option id -> button text; every id but "approve" is also the rejection's reason_tag
     "approve": "Approve",
@@ -51,7 +51,7 @@ def scripted(path: str):
     return compose
 
 
-def _shaped(proposal) -> dict:
+def shaped(proposal) -> dict:
     ids = ("request_id", "drone_id", "spool_type_id")
     if not (
         isinstance(proposal, dict)
@@ -79,11 +79,14 @@ async def play(db, round: Round, compose, ask, say) -> None:
             if proposal is None:
                 round.nothing()
                 break
-            proposal = _shaped(proposal)
+            proposal = shaped(proposal)
             result = state.check(db, proposal)
         except Unusable as error:  # what the model got wrong; it is told and tries again
             round.model_failed(str(error)[:300])  # it echoes the output: keep the chat and the next prompt short
             continue
+        except ModelDown as error:
+            round.broken(f"the model did not answer: {error}")
+            break
         if not round.propose(proposal):
             continue
         request = state.request(db, proposal["request_id"])
@@ -152,7 +155,8 @@ async def _rejected(db, round: Round, say) -> None:
 async def _ended(db, round: Round, say) -> None:
     store.append_event(db, "round_ended", payload={"round_id": round.id, "state": round.state.value})
     if round.state is State.FAILED:
-        await say("No usable proposal, twice in a row: " + " | ".join(round.notes[-2:]))
+        why = round.notes[-2:] if round.strikes >= MAX_STRIKES else round.notes[-1:]
+        await say("No usable proposal: " + " | ".join(why))
     elif round.state in ENDINGS:
         await say(ENDINGS[round.state])
 

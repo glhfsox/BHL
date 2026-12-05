@@ -16,6 +16,10 @@ class Unusable(ValueError):
     The model's mistake, told back to it. Any other error is a bug or a knowledge-base problem."""
 
 
+class ModelDown(Exception):
+    """The model could not be asked: Ollama not running, an HTTP error, too slow, or the snapshot did not fit."""
+
+
 def rule(params: dict, key: str, known: str) -> None:
     # The KB names the rule and this code knows one: fail instead of computing by a rule the KB no longer states.
     if params[key]["value_text"] != known:
@@ -43,6 +47,17 @@ def distance(x_km: float, y_km: float, params: dict) -> float:
     return round(hypot(x_km - params["post_x_km"]["value_num"], y_km - params["post_y_km"]["value_num"]), 3)
 
 
+def cargo_kg(load: dict, items: dict) -> float:
+    """Weight of {sku: qty}; items: rows by sku. Rounded to grams so that 3 × 0.1 kg fits a 0.3 kg limit."""
+    return round(sum(qty * items[sku]["unit_weight_kg"] for sku, qty in load.items()), 3)
+
+
+def fiber_km(distance_km: float, spool_type) -> float:
+    """Fiber a flight unwinds from this spool type."""
+    # shortcut: fiber is counted one way, also on a round trip; change here if the KB says the way back needs it
+    return round(distance_km * spool_type["slack_factor"], 3)
+
+
 def flight_checks(
     x_km: float,
     y_km: float,
@@ -58,8 +73,7 @@ def flight_checks(
     if not load or any(type(qty) is not int or qty < 1 for qty in load.values()):
         raise Unusable(f"quantities must be positive whole numbers: {load}")
     km = distance(x_km, y_km, params)
-    # Rounded to grams and metres so that 3 × 0.1 kg fits a 0.3 kg limit.
-    cargo = round(sum(qty * items[sku]["unit_weight_kg"] for sku, qty in load.items()), 3)
+    cargo = cargo_kg(load, items)
 
     def limit(check: str, used: float, most: float, unit: str, row) -> dict:
         used, most = round(used, 3), round(most, 3)
@@ -81,8 +95,7 @@ def flight_checks(
                 "km",
                 drone_type,
             ),
-            # shortcut: fiber is counted one way, also on a round trip; change here if the KB says the way back needs it
-            limit("fiber", km * spool_type["slack_factor"], spool_type["length_km"], "km", spool_type),
+            limit("fiber", fiber_km(km, spool_type), spool_type["length_km"], "km", spool_type),
             {"check": "stock", "ok": not short, "short": short},  # short: what is on hand of each thing that is missing
         ],
     }

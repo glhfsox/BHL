@@ -15,7 +15,7 @@ class State(str, Enum):
     AWAITING_REASON = "awaiting_reason"  # the operator chose "other reason"; their next message is the reason
     APPROVED = "approved"
     EXHAUSTED = "exhausted"  # MAX_ATTEMPTS proposals rejected
-    FAILED = "failed"  # the model gave MAX_STRIKES bad outputs in a row
+    FAILED = "failed"  # the model gave MAX_STRIKES bad outputs in a row, or could not be asked at all
     CANCELLED = "cancelled"
     NOTHING = "nothing_to_propose"
 
@@ -72,6 +72,12 @@ class Round:
     def model_failed(self, why: str) -> None:
         self._expect(State.COMPOSING)
         self._strike(why)
+
+    def broken(self, note: str) -> None:
+        """The model could not be asked (Ollama down, too slow): nothing to retry within this round."""
+        self._expect(State.COMPOSING)
+        self.notes.append(note)
+        self.state = State.FAILED
 
     def nothing(self) -> None:
         self._expect(State.COMPOSING)
