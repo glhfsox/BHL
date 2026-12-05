@@ -54,12 +54,47 @@ ITEMS = [
 ]
 VAGUE = ["some", "a few", "more", "several"]
 
-# Places as the sender says them; the label is the phrase as written. Known landmarks come from the store seed
-# (tree_line, water_tower); grid references and unknown places are there on purpose.
+# Places as the sender says them, with the place fields of intake's Extraction (contracts/data/labelled-messages.md):
+# (phrase, x_km, y_km, landmark). Known landmarks come from the store seed (tree_line, water_tower); grid
+# references and unknown places are there on purpose.
 PLACES = [
-    "near the tree line", "at the tree line", "by the treeline", "at the water tower", "by the tower",
-    "grid 4.2 6.1", "grid 3.5 7.0", "grid 1.8 2.4", "behind the old barn", "at the crossroads",
+    ("near the tree line", None, None, "tree line"),
+    ("at the tree line", None, None, "tree line"),
+    ("by the treeline", None, None, "treeline"),
+    ("at the water tower", None, None, "water tower"),
+    ("by the tower", None, None, "tower"),
+    ("grid 4.2 6.1", 4.2, 6.1, None),
+    ("grid 3.5 7.0", 3.5, 7.0, None),
+    ("grid 1.8 2.4", 1.8, 2.4, None),
+    ("behind the old barn", None, None, "old barn"),
+    ("at the crossroads", None, None, "crossroads"),
 ]
+# A distance and a direction from a place: "2 km north of the water tower". (words, landmark label)
+OFFSET_FROM = [("the water tower", "water tower"), ("the tree line", "tree line"), ("the tower", "tower"),
+               ("the post", "post"), ("the old barn", "old barn")]
+DIRECTIONS = [("north", "N"), ("north-east", "NE"), ("east", "E"), ("south-east", "SE"), ("south", "S"),
+              ("south-west", "SW"), ("west", "W"), ("north-west", "NW")]
+# Landmarks the store knows (its seed's landmark aliases, without "the") plus the post. Any other landmark is a
+# place intake cannot resolve, so the request needs clarification.
+KNOWN_LANDMARKS = {"tree line", "treeline", "water tower", "tower", "post"}
+OFFSET_SHARE = 0.12  # share of placed messages that give an offset instead of a plain place
+
+
+def _place_part(rng: random.Random) -> Part:
+    """A place and its labels: x_km, y_km, landmark, offset_km, direction (as intake's Extraction)."""
+    if rng.random() < OFFSET_SHARE:
+        km = rng.choice([1, 1.5, 2, 2, 3, 4])
+        unit = rng.choice(["km", "km", "kilometres", "klicks"])
+        dir_words, direction = rng.choice(DIRECTIONS)
+        of_words, landmark = rng.choice(OFFSET_FROM)
+        text = f"{km:g} {unit} {dir_words} of {of_words}"
+        value = {"x_km": None, "y_km": None, "landmark": landmark, "offset_km": float(km), "direction": direction}
+    else:
+        text, x, y, landmark = rng.choice(PLACES)
+        value = {"x_km": x, "y_km": y, "landmark": landmark, "offset_km": None, "direction": None}
+    return Part(text, "location", value)
+
+
 CASUALTY_WORDS = ["wounded", "injured", "casualties"]
 OPENERS = ["Base, this is {s}", "This is {s}", "{s} here", "Base, {s} calling", "{s} to base"]
 CLOSERS = ["over", "over.", "out", "", "", "how copy, over"]
@@ -158,7 +193,7 @@ def build(rng: random.Random, kind: str, history: list[dict]) -> dict:
             parts.append(_item_part(rng, lead=rng.choice(["correction, make that", "correction, we need"])))
         else:
             parts.append(Part(rng.choice(["we are", "our position is", "we moved, now"]), "lead"))
-            parts.append(Part(rng.choice(PLACES), "location"))
+            parts.append(_place_part(rng))
         noise.append(f"repeat:{style}")
     else:
         add_sender()
@@ -183,7 +218,7 @@ def build(rng: random.Random, kind: str, history: list[dict]) -> dict:
             at = rng.choice([1, len(parts)])
             if at == 1 and parts[0].field == "sender" and len(parts) > 1 and parts[1].field == "lead":
                 at = 1
-            parts.insert(at, Part(rng.choice(PLACES), "location"))
+            parts.insert(at, _place_part(rng))
         elif kind != "incomplete":
             noise.append("no_location")
     closer = rng.choice(CLOSERS)
@@ -239,6 +274,7 @@ def _lower(parts: list[Part]) -> None:
 
 def _render(rng: random.Random, parts: list[Part], noisy: bool) -> tuple[str, dict]:
     expected = {"sender": None, "sender_quote": None, "location": None, "location_quote": None,
+                "x_km": None, "y_km": None, "landmark": None, "offset_km": None, "direction": None,
                 "casualties": None, "casualties_quote": None, "items": []}
     seps = [" ... ", " .. ", " [static] ", " ... uh ... ", ", "] if noisy else [", "]
     text = ""
@@ -253,6 +289,7 @@ def _render(rng: random.Random, parts: list[Part], noisy: bool) -> tuple[str, di
             expected["sender"], expected["sender_quote"] = p.value, p.text
         elif p.field == "location":
             expected["location"] = expected["location_quote"] = p.text
+            expected.update(p.value)
         elif p.field == "casualties":
             expected["casualties"], expected["casualties_quote"] = p.value, p.text
         elif p.field == "item":
@@ -263,8 +300,10 @@ def _render(rng: random.Random, parts: list[Part], noisy: bool) -> tuple[str, di
 
 
 def status(expected: dict, skus: list) -> str:
-    """What intake should make of it: needs_clarification when the place, a quantity or an item is unclear."""
-    if expected["location"] is None or any(i["quantity"] is None for i in expected["items"]) or None in skus:
+    """What intake should make of it: needs_clarification when the place is missing or unknown, or a quantity or
+    an item is unclear."""
+    unknown_place = expected["landmark"] is not None and expected["landmark"] not in KNOWN_LANDMARKS
+    if expected["location"] is None or unknown_place or any(i["quantity"] is None for i in expected["items"]) or None in skus:
         return "needs_clarification"
     return "open"
 

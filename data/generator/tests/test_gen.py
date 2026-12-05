@@ -66,6 +66,42 @@ class TestMessages(unittest.TestCase):
                     self.assertIn(item["mode_quote"], text)
                     self.assertEqual(item["mode"], "add")
 
+    def test_place_fields_match_their_quote(self):  # the checks intake's location step makes (ai/intake/location.py)
+        offsets = 0
+        for m in self.msgs:
+            e = m["expected"]
+            fields = [e[k] for k in ("x_km", "y_km", "landmark", "offset_km", "direction")]
+            if e["location"] is None:
+                self.assertEqual(fields, [None] * 5)
+                continue
+            quote = e["location_quote"].lower()
+            nums = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", quote)]
+            self.assertTrue((e["x_km"] is None) == (e["y_km"] is None) and (e["offset_km"] is None) == (e["direction"] is None))
+            if e["x_km"] is not None:
+                self.assertEqual(nums, [e["x_km"], e["y_km"]], quote)
+                self.assertIsNone(e["landmark"])
+            else:
+                self.assertIsNotNone(e["landmark"], quote)
+                self.assertIn(e["landmark"], quote)
+            if e["offset_km"] is not None:
+                offsets += 1
+                self.assertEqual(nums, [e["offset_km"]], quote)
+                words = dict((code, word) for word, code in gen.DIRECTIONS)
+                self.assertIn(f" {words[e['direction']]} of ", f" {quote} ")
+        self.assertGreater(offsets, 5)
+
+    def test_known_landmarks_are_the_stores(self):
+        seed = json.loads((GEN_DIR.parent / "store" / "seed" / "demo.json").read_text())
+        aliases = {a.lower().removeprefix("the ") for lm in seed["landmarks"] for a in lm["aliases"]}
+        self.assertEqual(gen.KNOWN_LANDMARKS - {"post"}, aliases & gen.KNOWN_LANDMARKS)
+        self.assertTrue(gen.KNOWN_LANDMARKS - {"post"} <= aliases)
+
+    def test_unknown_place_needs_clarification(self):
+        for m in self.msgs:
+            lm = m["expected"]["landmark"]
+            if m["kind"] != "repeat" and lm is not None and lm not in gen.KNOWN_LANDMARKS:
+                self.assertEqual(m["meta"]["status"], "needs_clarification", m["text"])
+
     def test_numbers_match_their_quotes(self):
         for m in self.msgs:
             e = m["expected"]
@@ -126,6 +162,7 @@ class TestDataset(unittest.TestCase):
         for d in data:
             self.assertEqual(set(d), {"id", "text", "expected", "meta"})
             self.assertEqual(set(d["expected"]), {"sender", "sender_quote", "location", "location_quote",
+                                                  "x_km", "y_km", "landmark", "offset_km", "direction",
                                                   "casualties", "casualties_quote", "items"})
 
 

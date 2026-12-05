@@ -23,7 +23,7 @@ Each message is one `inbox` row: `text`, `kind` (`clear`, `noisy`, `incomplete`,
 | `incomplete` | no place, or an item without a quantity (`some water`, `a few bandages`). Should end in `needs_clarification`. |
 | `repeat` | an earlier sender again: asks for more (`also need 2 more tourniquets`, mode `add`), corrects (`correction, make that 4 TQs`), or gives a place (`we are near the tree line`, no items). |
 
-Places: the store's landmarks (`tree line`, `water tower`, as their aliases), grid references (`grid 4.2 6.1`) and places nobody knows (`behind the old barn`). Items: catalog aliases plus items the catalog does not know (`batteries`, `splints`, `fuel`).
+Places: the store's landmarks (`tree line`, `water tower`, as their aliases), grid references (`grid 4.2 6.1`), places nobody knows (`behind the old barn`), and, in about 1 of 8 placed messages, a distance and direction from a place (`2 km north-east of the water tower`, `3 klicks south of the post`). Items: catalog aliases plus items the catalog does not know (`batteries`, `splints`, `fuel`).
 
 ## Labelled set: `data/generator/labelled_messages.json`
 
@@ -38,6 +38,7 @@ One record per message. `id`, `text` and `expected` have the shape of intake's f
   "expected": {
     "sender": "Pine-1", "sender_quote": "Base, Pine-1 calling",
     "location": "at the water tower", "location_quote": "at the water tower",
+    "x_km": null, "y_km": null, "landmark": "water tower", "offset_km": null, "direction": null,
     "casualties": 3, "casualties_quote": "three wounded",
     "items": [{"name": "ammo", "quantity": 3, "mode": "set", "quote": "three boxes of ammo", "mode_quote": null}]
   },
@@ -46,8 +47,9 @@ One record per message. `id`, `text` and `expected` have the shape of intake's f
 ```
 
 - Every quote is the exact text of the message (case included). `location` equals `location_quote`: the place as said, not resolved.
+- Place fields, as intake's location step checks them (`ai/intake/location.py`, #64): grid references give `x_km`, `y_km` (first number east, second north) and no landmark; a named place gives `landmark` as written without at/near/by (`tree line`, `old barn`); an offset gives `offset_km` and `direction` (N, NE, E, SE, S, SW, W, NW) plus the landmark it is from (`post` for the post). All five are null without a place.
 - `sender` is the call sign as written; `name` is the item as written, misspelling included.
 - `meta.skus[i]` is the sku of `items[i]`, or `null` for an item the catalog does not know.
-- `meta.status` is what intake should make of the message alone: `needs_clarification` when the place, a quantity or an item is missing or unknown, else `open`; `null` for a `repeat`, which depends on the earlier request.
+- `meta.status` is what intake should make of the message alone: `needs_clarification` when the place is missing or not a known landmark (store seed aliases, or the post), or a quantity or an item is missing or unknown, else `open`; `null` for a `repeat`, which depends on the earlier request.
 - `meta.noise` lists what was done to the message (`lower`, `typo`, `no_location`, `lost_sender`, `repeat:add`, …).
 - Only the `held_out` part should be used to report accuracy (I4).
