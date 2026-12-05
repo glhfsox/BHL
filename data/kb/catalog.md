@@ -35,7 +35,7 @@ name = "5.56 ammunition, box of 30"
 unit = "box"
 unit_weight_kg = 0.5
 urgency_level = "ammunition"
-aliases = ["ammo", "ammunition", "5.56", "rounds", "mags", "magazines", "boxes of ammo"]
+aliases = ["ammo", "ammunition", "5.56", "rounds", "mag", "mags", "magazine", "magazines", "box of ammo", "boxes of ammo"]
 ```
 
 ## Water and food {#water-food}
