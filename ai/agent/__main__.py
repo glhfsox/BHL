@@ -62,7 +62,7 @@ class DispatchAgent(Agent):
 
     async def new_session(self, cwd: str, **kwargs: Any) -> NewSessionResponse:
         session_id = uuid4().hex
-        try:  # flights that end from now on get a card; earlier ones are in /report and /outcome
+        try:  # flights that end from now on get a card; earlier ones are in /report
             self._db = self._db or store.connect()
             self._seen[session_id] = dispatch.last_event(self._db)
         except sqlite3.Error:

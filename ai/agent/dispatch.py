@@ -226,30 +226,34 @@ def last_event(db) -> int:
     return db.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
 
 
-def reports(db, cursor: int) -> tuple[list[str], int]:
-    """Cards for the flights that ended or went overdue after event id `cursor`; the new cursor.
+def hold_for_losses(db) -> dict[str, str]:
+    """Hold what the loss limit stops (state.to_hold_for_losses); {request id: the note for the operator}.
 
-    A loss that reaches the loss limit for its place holds the request: the agent proposes it no more until the
-    operator's /release (OVERVIEW A5).
+    Decided from the store on every command, so it does not depend on which chat saw the loss.
     """
-    cards = []
+    notes = {}
+    for rid, n in state.to_hold_for_losses(db):
+        try:
+            store.hold_request(db, rid, f"agent: {n} flights lost to this place")
+        except store.Refused:  # closed or held in the meantime: nothing to stop
+            continue
+        notes[rid] = f"{rid} is on hold: {n} flights lost to its place. The agent will not propose it; /release {rid} to try anyway."
+    return notes
+
+
+def reports(db, cursor: int) -> tuple[list[str], int]:
+    """What the operator has not seen yet: a card per flight that ended or went overdue after event id `cursor`, a note
+    per request the loss limit has just held; and the new cursor."""
+    held, cards = hold_for_losses(db), []
     for event in store.events_after(db, cursor, ("flight_report", "flight_overdue")):
         cursor = event["id"]
-        report = json.loads(event["payload"])
         flight = db.execute("SELECT * FROM flights WHERE flight_id = ?", (event["flight_id"],)).fetchone()
         request = state.request(db, flight["request_id"])
-        held = False
-        lost_here = report.get("outcome") == "lost" and request["loss_limit_reached"]
-        if lost_here and not request["held"] and request["state"] != "closed":
-            try:
-                store.hold_request(db, request["request_id"], f"agent: {request['lost_flights']} flights lost to this place")
-                held, request = True, state.request(db, flight["request_id"])
-            except store.Refused:  # closed or held in the meantime: nothing to stop
-                pass
         cargo = dict(db.execute("SELECT sku, loaded FROM flight_cargo WHERE flight_id = ?", (flight["flight_id"],)).fetchall())
         drone = db.execute("SELECT status FROM fleet WHERE drone_id = ?", (flight["drone_id"],)).fetchone()["status"]
-        cards.append(flight_card(event["type"], report, flight, cargo, request, drone, held))
-    return cards, cursor
+        report = json.loads(event["payload"])
+        cards.append(flight_card(event["type"], report, flight, cargo, request, drone, held.pop(request["request_id"], None)))
+    return cards + list(held.values()), cursor
 
 
 def _event(e, p: dict) -> list[str]:

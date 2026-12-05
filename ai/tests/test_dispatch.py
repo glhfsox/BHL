@@ -341,23 +341,47 @@ def test_an_overdue_flight_asks_the_operator_to_confirm(db) -> None:
     assert "FLIGHT OVERDUE   F-1" in text and "Confirm:  /outcome F-1 delivered|lost|returned [cause]" in text
 
 
-def test_the_second_loss_to_one_place_holds_the_request(db) -> None:
+def test_the_second_loss_to_one_place_holds_every_request_there(db) -> None:
     request(db, "R-1", tourniquet=2)
+    request(db, "R-2", tourniquet=1)  # same place, e.g. a repeat message that intake did not merge
     store.approve_flight(db, "R-1", "D-1", "spool-10km", {"tourniquet": 2})
     lose(db, "F-1")
     (first,), seen = dispatch.reports(db, 0)
     assert "FLIGHT LOST" in first and "back in the queue" in first and not state.request(db, "R-1")["held"]
     store.approve_flight(db, "R-1", "D-2", "spool-10km", {"tourniquet": 2})
     lose(db, "F-2")
-    (second,), _ = dispatch.reports(db, seen)
-    assert "2 flights lost to this place: the agent will not propose R-1 again; /release R-1" in second
-    assert state.request(db, "R-1")["held"] and state.queue(db) == []
-    assert events(db, "request_held") == [("request_held", {"reason": "agent: 2 flights lost to this place"})]
+    (card, note), seen = dispatch.reports(db, seen)
+    assert "Next:      R-1 is on hold: 2 flights lost to its place. The agent will not propose it; /release R-1" in card
+    assert note.startswith("R-2 is on hold: 2 flights lost to its place.") and state.queue(db) == []
+    assert [p["reason"] for _, p in events(db, "request_held")] == ["agent: 2 flights lost to this place"] * 2
     assert dispatch.release(db, "R-1") == "R-1 is back in the queue."  # the operator's explicit retry
-    assert [r["request_id"] for r in state.queue(db)] == ["R-1"]
+    dispatch.reports(db, 0)  # an older chat that never showed these cards does not undo the release
+    assert not state.request(db, "R-1")["held"] and [r["request_id"] for r in state.queue(db)] == ["R-1"]
     operator = Operator("approve")
     play(db, operator, proposal(drone="D-3", tourniquet=2))
     assert "Warning:   2 flights lost to this place (loss limit reached); last F-2 (fiber_break)" in operator.said[0]
+    lose(db, "F-3")
+    (card,), _ = dispatch.reports(db, seen)
+    assert "Next:      R-1 is on hold: 3 flights lost to its place." in card  # a further loss needs a new decision
+
+
+def test_losses_before_the_session_still_hold(db) -> None:
+    request(db, "R-1", tourniquet=4)
+    for flight, drone in (("F-1", "D-1"), ("F-2", "D-2")):
+        store.approve_flight(db, "R-1", drone, "spool-10km", {"tourniquet": 2})
+        lose(db, flight)
+    seen = dispatch.last_event(db)  # a new chat: no cards for what ended before
+    note = "R-1 is on hold: 2 flights lost to its place. The agent will not propose it; /release R-1 to try anyway."
+    assert dispatch.reports(db, seen) == ([note], seen)
+
+
+def test_a_card_says_nothing_is_left_to_plan_while_the_rest_is_in_the_air(db) -> None:
+    request(db, "R-1", tourniquet=4)
+    store.approve_flight(db, "R-1", "D-1", "spool-10km", {"tourniquet": 2})
+    store.approve_flight(db, "R-1", "D-2", "spool-10km", {"tourniquet": 2})
+    dispatch.outcome(db, "F-1 delivered")
+    (card,), _ = dispatch.reports(db, 0)
+    assert "still needed: nothing" in card and "Next:" not in card
 
 
 def test_why_tells_the_chain_from_the_message_to_the_report(db) -> None:

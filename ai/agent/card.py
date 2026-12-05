@@ -35,11 +35,11 @@ def amounts(load: dict) -> str:
     return ", ".join(f"{qty} {sku}" for sku, qty in load.items() if qty) or "nothing"
 
 
-def flight_card(kind: str, report: dict, flight: dict, cargo: dict, request: dict, drone_status: str, held: bool) -> str:
+def flight_card(kind: str, report: dict, flight: dict, cargo: dict, request: dict, drone_status: str, held: str | None) -> str:
     """The end of a flight as the operator reads it at their next command.
 
     kind: flight_report or flight_overdue. report: the event's payload. flight: the flights row. cargo: {sku: loaded}.
-    request: a state.request() row after the report. held: the agent has just held the request (loss limit).
+    request: a state.request() row after the report. held: the note when the agent has just held it (loss limit).
     """
     fid, rid = flight["flight_id"], request["request_id"]
     left = amounts({i["sku"]: i["still_needed"] for i in request["items"]})
@@ -63,9 +63,8 @@ def flight_card(kind: str, report: dict, flight: dict, cargo: dict, request: dic
     state = "on hold" if request["held"] else request["state"]
     lines.append(f"Now:       request {rid} {state}, still needed: {left} · drone {flight['drone_id']} {drone_status}")
     if held:
-        lines.append(f"Next:      {request['lost_flights']} flights lost to this place: the agent will not propose {rid}"
-                     f" again; /release {rid} to try anyway")  # fmt: skip
-    elif request["state"] != "closed" and not request["held"]:
+        lines.append(f"Next:      {held}")
+    elif any(i["still_needed"] for i in request["items"]) and not request["held"]:
         lines.append("Next:      back in the queue: /next plans a new flight")
     return "```\n" + "\n".join(lines) + "\n```"
 

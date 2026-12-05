@@ -121,5 +121,5 @@ def test_a_flight_that_ends_shows_its_card_and_the_second_loss_holds_the_request
     talk(operator, path, "/outcome F-2 lost fiber_break", "/report", proposals=[])
     assert operator.said[0] == "F-2 reported lost by the operator. Request R-1 is open; drone D-2 is lost."
     assert operator.said[1].startswith("```\nFLIGHT LOST   F-2 → Birch-2 · request R-1")
-    assert "Next:      2 flights lost to this place: the agent will not propose R-1 again" in operator.said[1]
+    assert "Next:      R-1 is on hold: 2 flights lost to its place. The agent will not propose it" in operator.said[1]
     assert "Requests:  1 open; on hold 1" in operator.said[2] and len(operator.said) == 3  # F-1 ended before: no card
