@@ -28,13 +28,13 @@ Input: PR number `N` and head SHA `SHA` (the commit the gate ran on).
 - Don't judge code quality or style inside a zone; that's the owner's responsibility. Block only on these rules.
 
 ## Release PRs (base `main`)
-`main` is production and is updated only with commits of `dev` that were tested on staging.
-- Head is neither `dev` nor `release`, or `isCrossRepository` is true → comment: PRs into `main` come only from `dev` or `release`; retarget this one to `dev`. Don't merge.
-- Head is `dev` or `release`: the zone, STATE.md and contract rules were already applied when each change landed in `dev`; don't apply them again.
-- All three must hold, otherwise comment which one failed and the next step (deploy `dev` to staging with `gh workflow run deploy.yml --ref dev`, test it, push that sha to `release`, put it in the body). Don't merge.
-  1. The PR body has a line `Tested on staging: <sha>` whose sha (7 or more hex chars) is a prefix of `SHA`.
-  2. Staging really ran this commit: `gh run list --workflow deploy.yml --branch dev --commit SHA --status success --json databaseId` is not empty.
-  3. The commit is in `dev`: `gh api repos/<owner>/<repo>/compare/SHA...dev -q .status` prints `ahead` or `identical`.
+`main` is production and is updated only with commits of `dev` that staging ran successfully (every merge into `dev` deploys staging automatically).
+- Head is not `dev`, or `isCrossRepository` is true → comment: PRs into `main` come only from `dev` (`gh pr create -B main -H dev`); retarget this one to `dev`. Don't merge.
+- Head is `dev`: the zone, STATE.md and contract rules were already applied when each change landed in `dev`; don't apply them again.
+- Staging must have run this exact commit: `gh run list --workflow deploy.yml --branch dev --commit SHA --json status,conclusion`.
+  - A run with conclusion `success` → go on.
+  - No success, but a run is `queued` or `in_progress` → skip without commenting: the staging deploy re-runs you when it finishes.
+  - Otherwise (no run, or it failed or was cancelled) → comment that staging hasn't run `SHA` successfully and the next step: fix `dev` if the deploy failed, or redeploy it with `gh workflow run deploy.yml --ref dev`; this PR then merges by itself. Don't merge.
 - Merge when `gate` concluded SUCCESS on `SHA` and `mergeable` is `MERGEABLE` (`CONFLICTING` → comment that `main` has commits `dev` lacks and the repo owner must merge `main` into `dev`).
 - Merge with exactly `gh pr merge N --merge --match-head-commit SHA`: a merge commit, not squash, so `dev` and `main` don't diverge; never delete `dev`.
 

@@ -10,5 +10,6 @@ Format: `- DD-MM HH:MM · **what** — what changed for others. Affects: zones. 
 ## spdsslg — data
 
 ## SviatoslavShpylovyi — backend
+- 05-12 11:31 · **Auto staging on dev** — every merge into `dev` now deploys staging (`<name>-stg`) automatically; no `stg` label, no `release` branch. Release = `gh pr create -B main -H dev`; the bot merges it once staging deployed its head, then production deploys. Supersedes the staging/release part of glhfsox's 04-12 entry. Affects: ai, data, backend, frontend. Where: .github/workflows/deploy.yml, Instructions.md#branches-and-releases.
 
 ## oshuptar — backend, frontend, presentation

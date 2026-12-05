@@ -6,6 +6,11 @@ on:
     types: [completed]
   pull_request_review:
     types: [submitted]
+  workflow_dispatch:  # deploy.yml, after staging ran the head of an open release PR
+    inputs:
+      pr:
+        description: PR number
+        required: true
 
 permissions:
   contents: write
@@ -20,18 +25,21 @@ jobs:
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.pull_requests[0] &&
         github.event.workflow_run.head_repository.full_name == github.repository) ||
       (github.event_name == 'pull_request_review' && github.event.review.state == 'approved' &&
-        github.event.pull_request.head.repo.full_name == github.repository)
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      github.event_name == 'workflow_dispatch'
     concurrency:
-      group: auto-merge-${{ github.event.workflow_run.pull_requests[0].number || github.event.pull_request.number }}
+      group: auto-merge-${{ github.event.workflow_run.pull_requests[0].number || github.event.pull_request.number || inputs.pr }}
     runs-on: ubuntu-latest
     env:
-      PR: ${{ github.event.workflow_run.pull_requests[0].number || github.event.pull_request.number }}
+      PR: ${{ github.event.workflow_run.pull_requests[0].number || github.event.pull_request.number || inputs.pr }}
       SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v6
         with:
           ref: dev  # rules come from dev, where they land first, not from the PR being judged
+      - if: github.event_name == 'workflow_dispatch'
+        run: echo "SHA=$(gh pr view "$PR" --json headRefOid -q .headRefOid)" >> "$GITHUB_ENV"
       - run: npm install -g @anthropic-ai/claude-code
       # plain Claude Code CLI on the API key instead of claude-code-action
       # merge and comment are allowed only for this PR, and merge only at this exact head (--merge is for release PRs dev -> main)
@@ -42,10 +50,7 @@ jobs:
             --agent pr-merger --model sonnet --effort high \
             --allowedTools "Read,Grep,Glob,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(sleep:*),Bash(gh pr comment $PR --body:*),Bash(gh pr merge $PR --squash --delete-branch --match-head-commit $SHA),Bash(gh pr merge $PR --merge --match-head-commit $SHA),Bash(gh run list:*),Bash(gh api repos/$GITHUB_REPOSITORY/compare/*)"
       # a merge made with GITHUB_TOKEN triggers no push workflows, so start the deploy explicitly:
-      # a release → prod; a PR into dev → staging only when labelled `stg`
+      # a PR into dev → staging, a release into main → production
       - run: |
-          read -r base state stg <<< "$(gh pr view "$PR" --json baseRefName,state,labels \
-            -q '.baseRefName + " " + .state + " " + (any(.labels[]; .name == "stg") | tostring)')"
-          if [ "$state" = MERGED ] && { [ "$base" = main ] || [ "$stg" = true ]; }; then
-            gh workflow run deploy.yml --ref "$base"
-          fi
+          read -r base state <<< "$(gh pr view "$PR" --json baseRefName,state -q '.baseRefName + " " + .state')"
+          if [ "$state" = MERGED ]; then gh workflow run deploy.yml --ref "$base"; fi
