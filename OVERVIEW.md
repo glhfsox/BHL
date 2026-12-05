@@ -1,0 +1,302 @@
+# Overview
+
+One file for the whole team: what we build, what the task demands, how the system is split, who owns what, and when it counts as done. Rules for agents and git are in [AGENTS.md](AGENTS.md).
+
+## 1. What we build
+
+An offline agent for a command post. It decides which resupply request to serve first when requests arrive faster than drones can fly.
+
+Units ask for supplies over the radio. A local language model turns each message into a structured request. Plain code scores urgency and checks what a fiber-optic drone can really carry and reach. The agent proposes one delivery with its reasons, a human approves it in the IDE, and the flight result updates the state. Every step is logged.
+
+Fiber drones cannot be jammed, but each flight uses up a spool of fixed length, and a longer spool is heavier. That is the physical budget every proposal must respect.
+
+### Life of one request
+
+1. **Heard:** a text message arrives in the inbox (voice comes later).
+2. **Understood:** the model turns it into a request. If it cannot, it asks and does not guess.
+3. **Rated:** code sets the urgency and names the rule it used.
+4. **Planned:** code picks a drone and checks weight, battery and fiber length. If not everything fits, it sends a part.
+5. **Approved:** the operator confirms in the IDE.
+6. **Done:** the flight ends as `delivered`, `lost` or `returned`, and the state is counted again.
+7. **Recorded:** every step is an event in the log.
+
+### The idea we lead with: built around failure
+
+| What breaks | What the system does |
+|---|---|
+| The message is unclear | asks, does not guess |
+| The model invents a field | a field without a quote from the message is rejected; numbers come from code |
+| The model is down or slow | the operator enters the request by hand, planning still works |
+| Not enough stock or payload | partial delivery, the request stays open |
+| The drone is lost | the state is counted again and a retry is proposed |
+| The operator rejects a proposal | it is logged and the next one is offered |
+
+## 2. The task
+
+Source: `Task-AI-EN.pdf` (BHL, task AI, "Local Agents: Crisis-Resilient Models").
+
+**Must have**
+
+- A working prototype of a local agent (or a simple multi-agent system) that runs on a laptop with no internet.
+- A local language model (Ollama, LM Studio or llama.cpp).
+- More than a chat: tool calling, local data sources, or multi-step reasoning over local data.
+- The agent core speaks ACP (Agent Client Protocol) over stdio and is configured in `~/.jetbrains/acp.json`, so it can be run and tested in a JetBrains IDE.
+- Project documentation that describes the dataset used.
+- A presentation.
+- Everything is created between 12:00 on 5 December and 12:00 on 6 December.
+
+A separate visual interface is allowed if it uses the same agent engine or its local database.
+
+**Deadlines**
+
+| When | What |
+|---|---|
+| Sat 5 Dec, 14:00 | repository link sent to the organisers |
+| Sun 6 Dec, 11:45 | presentation sent to the organisers |
+| Sun 6 Dec, 12:00 | work on the project ends |
+| Sun 6 Dec, 12:00–13:00 | preliminaries: the jury reads the presentation and the code |
+| Sun 6 Dec, 13:30 | finals: 5 minutes to present, 3 minutes of questions |
+
+**Extensions the task suggests, and where we stand**
+
+| Extension | Our status |
+|---|---|
+| "Black box" audit log | in the MVP: event log with a hash chain |
+| Hallucination resistance, pointing to files and sections | in the MVP: quotes from the message, rules cited by file and section |
+| Operator control through `session/request_permission` | in the MVP |
+| Automatic backup | later |
+| Voice input (Whisper) | later |
+
+## 3. Scoring
+
+| Criterion | Weight | How we answer it |
+|---|---|---|
+| Ingenuity and innovation | 30 % | closed loop from message to flight result; physical budget (weight, battery, fiber); the model never sets a number; built around failure |
+| Relevance to the theme (resilience) | 20 % | no network, message chaos, time pressure, scarce stock; works when the model is down |
+| Practical application | 20 % | measured field accuracy and seconds per message on a 16 GB laptop |
+| Design and ease of interaction | 20 % | short commands in the IDE, a fixed proposal card, sources as file and section |
+| Completeness and deployment value | 10 % | ACP over stdio with `acp.json`; domain data in files, checks as a list of functions |
+
+## 4. Architecture
+
+Team board with the same picture: https://claude.ai/artifact/NX8S7xvhfmnxwyDz6d8FS8 (ask glhfsox for access).
+
+```
+message generator ──► inbox
+(later: voice ► whisper.cpp)
+                        │
+                        ▼
+              Intake processor (agent 2)          Ollama, one local model
+              model extracts, code checks  ─────► shared by both agents
+                        │ writes requests                 ▲
+                        ▼                                 │
+     ┌──────────── SQLite, one file ◄────────────► Dispatch agent (agent 1)
+     │   inbox · requests · stock · fleet          ACP over stdio in the IDE
+     │   flights · events · knowledge base         reads state with tools,
+     │        ▲                                    proposes one delivery
+     │        │ flight reports                            ▲
+     │   Drone flight simulator                           │ approve / reject
+     ▼                                                 Operator
+  Dashboard (read only)
+```
+
+### Parts
+
+| Part | What it does | Runs as |
+|---|---|---|
+| Message generator | writes radio-style text messages into `inbox` | script |
+| Intake processor | turns a message into a request; rejects fields without a quote; sends unclear ones to clarification | background process |
+| Dispatch agent | scores, checks, proposes one delivery, asks for approval, reports flight results | process started by the IDE over stdio |
+| Ollama | one local model for both agents | local server |
+| SQLite store | the only shared state | one file, WAL mode |
+| Drone flight simulator | flies approved flights and writes their reports | background process |
+| Knowledge base | rule sections the agent cites; loaded from `kb/*.md` into SQLite | table |
+| Dashboard | map, queue, flights, audit log | read-only page |
+
+### Rules that hold everywhere
+
+- **The model does not set numbers.** It extracts facts and explains. Urgency and flight checks are code, so the same state always gives the same score.
+- **Every extracted field carries a quote** from the message. No quote, no field.
+- **State is counted from events.** Per item: `requested`, `delivered`, `in_flight`. Confirmed need = requested − delivered. Planned need = confirmed need − in flight.
+- **State lives in SQLite, not in the chat.** Each proposal is rebuilt from the database.
+- **A flight status is an event in SQLite.** No Redis. Live drone coordinates stay in the simulator's memory and are not stored.
+- **Nothing flies without a human decision.**
+
+### Request states
+
+```
+needs_clarification ──answered──► open ──approved──► in_progress ──delivered in full──► closed
+                                    ▲                     │
+                                    └── lost, returned, or delivered in part
+```
+
+### Flight reports and failed missions
+
+A report is one event per finished flight: outcome (`delivered`, `lost`, `returned`), what was dropped, the cause, the source (simulator or operator).
+
+- `delivered` lowers the need; at zero the request closes.
+- `lost` writes off the cargo, the spool and the drone; the need returns to open. The waiting time is not reset.
+- `returned` puts the cargo back in stock.
+- After `lost`, the agent offers a retry and says what it changed. The operator decides.
+- After two losses to one destination, the agent offers no retry on its own.
+- A flight with no report for too long is marked overdue, and the operator confirms the outcome.
+
+## 5. Draft interfaces
+
+These are starting points. Each owner turns theirs into a file under `contracts/` before others code against it.
+
+**Request** (written by the intake processor)
+
+```json
+{
+  "id": "R-12",
+  "status": "open",
+  "sender": "Birch-2",
+  "location": {"x_km": 4.2, "y_km": 6.1, "source": "message", "note": "near the tree line"},
+  "casualties": 2,
+  "items": [
+    {"sku": "tourniquet", "requested": 6, "quote": "need six tourniquets"},
+    {"sku": "water_l", "requested": 4, "quote": "four litres of water"}
+  ],
+  "raw_text": "Base, this is Birch-2, two wounded, need six tourniquets and four litres of water, near the tree line",
+  "received_at": "2026-12-05T16:02:11Z",
+  "clarification": null
+}
+```
+
+Open point: the location format. A local grid in kilometres from the post keeps the distance maths and the offline map simple.
+
+**Flight report** (written by the simulator or by an operator command)
+
+```json
+{
+  "flight_id": "F-7",
+  "request_id": "R-12",
+  "drone_id": "D-3",
+  "outcome": "lost",
+  "cause": "fiber_break",
+  "dropped": [],
+  "at_km": 6.1,
+  "source": "simulator",
+  "reported_at": "2026-12-05T16:19:40Z"
+}
+```
+
+**Tables**
+
+| Table | Holds |
+|---|---|
+| `inbox` | raw messages |
+| `requests`, `request_items` | parsed requests and their items |
+| `stock` | items on hand |
+| `fleet`, `spools` | drones and fiber spools, with limits |
+| `flights` | approved flights, their load and status |
+| `events` | append-only log; each row has the hash of the previous one |
+| `kb_sections` | knowledge-base sections: file, section id, text |
+
+**Proposal card** (what the operator sees)
+
+```
+NEXT DELIVERY   request R-12 → Birch-2
+Send:      4 tourniquets, 2 L water   (asked 6 and 4 L: partial, drone limit 2.5 kg)
+Why first: tourniquets, life-saving +100 · 2 wounded +20 · waiting 14 min +7 = 127   [kb/triage.md §2]
+Checks:    weight 2.4 of 2.5 kg OK · battery OK · fiber 7.2 of 10 km OK · stock OK
+Sources:   inbox 14 · stock: tourniquets 40 → 36
+Approve?   yes / no
+```
+
+The numbers are examples.
+
+## 6. Zones and owners
+
+| Owner | Parts | Folder |
+|---|---|---|
+| glhfsox | dispatch agent; operator flow (retry after a rejection, mission control) | `ai/` |
+| oshuptar | intake processor; Ollama setup in Docker | `ai/` |
+| spdsslg | message generator; knowledge base; dashboard | `data/`, `frontend/` |
+| SviatoslavShpylovyi | SQLite store (request queue and flight register); drone flight simulator | `data/` |
+
+`backend/` is not used for now. The exact path → owner mapping is in `.github/CODEOWNERS`.
+
+## 7. Acceptance criteria
+
+Thresholds marked "target" are proposals to confirm after the first measurement.
+
+**System**
+
+- S1. With Wi-Fi off, the full demo scenario runs end to end; processes connect only to localhost.
+- S2. The agent starts from `~/.jetbrains/acp.json` in a JetBrains IDE, and every operator action is done from the IDE chat.
+- S3. For any proposal, `/why` shows the chain message → request → score terms → checks → decision → flight → report, each with its source. Every event stores the hash of the previous one.
+- S4. The docs describe the dataset; each zone's `check.sh` passes on a fresh clone without the model.
+
+**Message generator** (spdsslg)
+
+- G1. Writes English radio-style messages into `inbox` at a set pace: clear, noisy, incomplete (no location or no quantity) and repeated ones.
+- G2. A labelled set of at least 30 messages with the correct JSON exists, part of it held out.
+
+**Intake processor** (oshuptar)
+
+- I1. Each inbox message becomes one request with who, where, what, how many, casualties; each field carries a quote from the message.
+- I2. A message without a location or a quantity becomes `needs_clarification` with the missing field and a draft question, and is never proposed.
+- I3. A repeat from the same sender while the request is open updates it; no second request appears.
+- I4. On the held-out set: field accuracy ≥ 85 % and ≤ 5 s per message on the demo laptop (target).
+- I5. Uses the same Ollama model as the dispatch agent; starts with one command.
+
+**SQLite store** (SviatoslavShpylovyi)
+
+- D1. One file holds inbox, requests, stock, fleet, flights, events and knowledge-base sections; the schema is in `contracts/` with example rows.
+- D2. Per item the store gives requested, delivered and in-flight amounts; request state follows from them.
+- D3. Approval is one transaction: request open, stock available, drone free, then the flight is written; otherwise it is refused with a reason.
+- D4. Every write appends an event with the previous event's hash.
+
+**Drone flight simulator** (SviatoslavShpylovyi)
+
+- F1. Takes an approved flight, marks it `in_flight`, and after the computed flight time writes a report (`delivered`, `lost` or `returned`, with a cause) picked at random from predefined scenarios; a seed reproduces the run.
+- F2. `delivered` lowers the need and closes the request at zero; `lost` writes off cargo, spool and drone and reopens the need; `returned` puts the cargo back.
+- F3. A flight with no report after twice the expected time is marked overdue (target).
+
+**Dispatch agent and operator flow** (glhfsox)
+
+- A1. `/next` returns one proposal card: what, where, why (score terms), checks (weight, battery, fiber, stock), sources.
+- A2. The same state always gives the same score and the same proposal.
+- A3. A proposal never exceeds payload, battery range, fiber length or stock; if the full request does not fit, it proposes a part and says what remains.
+- A4. Nothing changes until the operator approves through `session/request_permission`. A rejection is logged with its reason, and the next proposal is a different one.
+- A5. When a flight report arrives, the agent shows a report card. After `lost` it offers a retry and says what changed. After two losses to one destination it offers no retry without an explicit operator decision.
+- A6. With Ollama stopped, the operator can add a request by hand and still get a proposal.
+- A7. `/report` gives the shift summary: requests closed and open, flights delivered and lost, stock used and lost by cause.
+
+**Knowledge base** (spdsslg)
+
+- K1. Rules are loaded from `kb/*.md` into SQLite; each section has a file, a section id and text.
+- K2. Every urgency level in the item catalog points to an existing section; `search_kb` finds sections by words.
+
+**Dashboard** (spdsslg)
+
+- B1. A read-only page from the same database: map of requests (place, count, concentration), queue with states, flights, audit log; refreshes within 5 s (target).
+- B2. Loads no resource from the internet, map included.
+
+## 8. Scope
+
+**MVP:** one command post, one operator, text messages in English, one carrier (fiber drone), one flight serves one destination.
+
+**Later, in this order:**
+
+1. Voice input through whisper.cpp.
+2. Backup of the database file.
+3. Several operators: one host holds the database and a small server, the agents reach it over the local network.
+4. A second command post that exchanges events over a slow link.
+5. A trained classifier as a second urgency signal.
+6. Messages in Ukrainian.
+
+**Not doing:** Redis, cloud deployment, a plugin framework, routes with several stops, other carriers in code, letting the model set scores.
+
+## 9. Assumptions and risks
+
+- Messages reach the command post somehow (a relay). Radio range is outside the system.
+- A request can be served only if its location is known: from the message, or from an earlier confirmed place of the same sender.
+- Drone and spool numbers (payload, range, weight) are our assumptions, marked as such in the data.
+- Ollama inside Docker on macOS probably runs without the GPU and much slower. Check before the demo; a native install is the safe choice for the demo laptop.
+- An offline dashboard map needs an offline base layer or a plain grid.
+- Several processes write to one SQLite file. We rely on WAL mode; not tested under load.
+- Not checked yet: how the JetBrains chat shows updates sent outside a prompt turn and short agent commands; tool calling in Ollama on the chosen model; whether the model and the IDE fit in 16 GB.
+- The loss limit (two per destination) and the thresholds in section 7 are first guesses.

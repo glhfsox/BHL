@@ -1,0 +1,23 @@
+{"id":"message_generator","kind":"script","area":"data","out":["radio messages"],"purpose":"Writes radio-style text messages into the inbox table at a set pace"}
+{"id":"knowledge_base","kind":"artifact","area":"data","out":["rule sections"],"purpose":"Rule files (kb/*.md) split into sections that the dispatch agent cites; loaded into the store"}
+{"id":"sqlite_store","kind":"store","area":"data","in":["radio messages","requests","flights","flight reports","rule sections"],"out":["state"],"purpose":"One SQLite file with inbox, requests, stock, fleet, flights, hash-chained events and knowledge-base sections"}
+{"id":"flight_simulator","kind":"service","area":"data","in":["approved flights"],"out":["flight reports"],"purpose":"Flies approved flights and writes a report (delivered, lost or returned) picked from predefined scenarios"}
+{"id":"intake_processor","kind":"service","area":"ai","in":["radio messages"],"out":["requests"],"purpose":"Turns each inbox message into a request with quoted fields; unclear messages go to clarification"}
+{"id":"dispatch_agent","kind":"service","area":"ai","in":["state","operator commands"],"out":["proposals","decisions","report cards"],"purpose":"ACP agent over stdio: scores urgency, checks flight limits, proposes one delivery, records the operator's decision"}
+{"id":"ollama","kind":"external","purpose":"Local language model server shared by the intake processor and the dispatch agent"}
+{"id":"operator_ide","kind":"external","purpose":"JetBrains IDE chat where the operator runs commands and approves or rejects proposals"}
+{"id":"dashboard","kind":"service","area":"frontend","in":["state"],"purpose":"Read-only page: map of requests, queue with states, flights and audit log"}
+
+{"from":"message_generator","to":"sqlite_store","data":"radio messages"}
+{"from":"knowledge_base","to":"sqlite_store","data":"rule sections"}
+{"from":"sqlite_store","to":"intake_processor","data":"new inbox messages"}
+{"from":"intake_processor","to":"ollama","data":"extraction prompt"}
+{"from":"intake_processor","to":"sqlite_store","data":"requests"}
+{"from":"sqlite_store","to":"dispatch_agent","data":"requests, stock, fleet, flights, rule sections"}
+{"from":"dispatch_agent","to":"ollama","data":"tool-calling prompt"}
+{"from":"dispatch_agent","to":"operator_ide","data":"proposal and report cards"}
+{"from":"operator_ide","to":"dispatch_agent","data":"commands, approve or reject"}
+{"from":"dispatch_agent","to":"sqlite_store","data":"flights, decisions, events"}
+{"from":"sqlite_store","to":"flight_simulator","data":"approved flights"}
+{"from":"flight_simulator","to":"sqlite_store","data":"flight reports"}
+{"from":"sqlite_store","to":"dashboard","data":"state, read only"}

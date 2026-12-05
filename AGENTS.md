@@ -12,8 +12,8 @@ Everything in the repo is in English: code, comments, docs, `STATE.md` and `HAND
 ## Zones and owners
 | Folder | Owner | Contents |
 |---|---|---|
-| `ai/` | glhfsox | models, prompts, inference, eval |
-| `data/` | glhfsox, spdsslg | collection, cleaning, datasets, features |
+| `ai/` | glhfsox, oshuptar | agents (intake, dispatch), prompts, inference, eval |
+| `data/` | glhfsox, spdsslg, SviatoslavShpylovyi | datasets, knowledge base, local store (SQLite), simulators |
 | `backend/` | SviatoslavShpylovyi, oshuptar | API, DB, integrations |
 | `frontend/` | everyone | UI |
 | `presentation/` | everyone | slides, demo materials |
