@@ -1,9 +1,9 @@
 name: deploy
-# main → production on every push; dev → staging (every service as <name>-stg) only on demand:
-# a merged PR labelled `stg` (auto-merge dispatches it) or `gh workflow run deploy.yml --ref dev`
+# dev → staging (every service as <name>-stg) on every merge; main → production on every merge.
+# Bot merges use GITHUB_TOKEN and trigger no push event, so auto-merge dispatches this workflow after each merge.
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 concurrency:
@@ -13,6 +13,8 @@ permissions:
   contents: read
   id-token: write
   issues: write  # report a failed deploy on the board
+  actions: write  # re-run the merge bot on a release PR waiting for this staging deploy
+  pull-requests: read
 
 jobs:
   deploy:
@@ -34,6 +36,14 @@ jobs:
           RUN_SA: ${{ vars.RUN_SA }}
           TAG: ${{ github.sha }}
           STAGE: ${{ github.ref_name == 'dev' && 'stg' || '' }}
+      # a release PR dev → main merges only after staging ran its head; it may be waiting for this run
+      - if: github.ref_name == 'dev'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr list --base main --head dev --state open --json number,headRefOid \
+            -q ".[] | select(.headRefOid == \"$GITHUB_SHA\") | .number" |
+            while read -r n; do gh workflow run auto-merge.yml --ref dev -f pr="$n"; done
       # deploys are started by merges, not by a person, so nobody gets the failure email: put it on the board
       - if: failure()
         env:
