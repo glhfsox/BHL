@@ -183,11 +183,18 @@ export function RequestDetails({
               {request.evidence.map((field) => (
                 <tr key={field.field} className="h-[28px] border-b border-border/60 [&>td]:pr-2">
                   <td className="text-muted-foreground">{field.field}</td>
-                  <td className={cn("font-medium", field.quote === null && "text-warning")}>
+                  <td
+                    className={cn(
+                      "font-medium",
+                      field.quote === null && !field.source && "text-warning",
+                    )}
+                  >
                     {field.value}
                   </td>
                   <td>
-                    {field.quote === null ? (
+                    {field.source === "operator" ? (
+                      <span className="text-muted-foreground">Entered by operator</span>
+                    ) : field.quote === null ? (
                       <span className="text-warning">No quote</span>
                     ) : (
                       <q>{field.quote}</q>

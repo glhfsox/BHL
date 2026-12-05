@@ -37,6 +37,8 @@ cd data/store && python3 -m store init --seed seed/demo.json
 ```
 
 - `BHL_DB_PATH`: path to the SQLite file (default `data/var/bhl.db`; a relative path is taken from the repo root).
+
+For local recovery, start the dashboard with `npm run dev -- --host 127.0.0.1` and open **Failed inbox**. Choose **New request** or select an existing request for a repeat. The save endpoint uses Python on PATH and the same SQLite file as the dashboard. Blank item quantities are saved for clarification.
 - `BHL_DASHBOARD_SOURCE`: `sqlite` always reads the store (stale snapshot if it cannot be read), `fixture` always uses the demo data; unset picks the store when the file exists.
 - `?data=stale` keeps the simulated stale demo, whatever the source.
 

@@ -58,6 +58,20 @@ Distance is the straight line from the post (`kb_params.post_x_km/post_y_km`, el
 
 Rules behind the views: `delivered` counts `dropped` on delivered flights; `in_flight` counts `loaded` on `approved`, `in_flight` and `overdue` flights. Stock goes down for cargo out or lost and for cargo dropped; returned cargo and the undropped part of a delivered flight come back. A spool is spent on every approved flight. MVP assumption: every drone is round-trip and every spool is spent, so `drone_types.round_trip` and `spool_types.spent` are not read yet. `in_progress` wins over `closed` while any flight is in the air.
 
+## Recover a failed inbox message
+
+`python -m store recover-inbox` takes one JSON object on stdin and returns one JSON object on stdout.
+Run it from `data/store` using the shared `BHL_DB_PATH`. Example body:
+
+```json
+{"inboxId":42,"mode":"new","sender":"Birch-2","xKm":4.2,"yKm":6.1,"items":[{"sku":"water_l","quantity":4}]}
+```
+
+Success returns `{"requestId":"R-12"}`. New requests inherit the inbox receipt time.
+Use `"mode":"repeat","requestId":"R-12"` to explicitly update an open request or one awaiting clarification. Omitted SKUs and the original request timestamp are preserved. A quantity supplied for a SKU replaces its previous quantity. A null quantity records an unclear item when there is no known quantity for that SKU.
+
+The store checks for `failed` and saves the request, message link, `done` status and event in one transaction. `request_created` and `request_updated` events carry `source: "operator"`, and manual item quotes use the marker `entered by operator`. Refusals return `{"error":"inbox_not_failed","message":""}` or another error tag. The local dashboard POST maps a stale inbox or repeat target to HTTP 409.
+
 ## Tables
 
 ### `requests`

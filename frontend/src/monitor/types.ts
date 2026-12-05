@@ -30,6 +30,7 @@ export interface EvidenceField {
   value: string;
   /** Exact substring of the radio message, or null when the message does not state the field. */
   quote: string | null;
+  source?: "operator";
 }
 
 export interface ResupplyRequest {
@@ -77,6 +78,10 @@ export interface Snapshot {
   requests: ResupplyRequest[];
   flights: Flight[];
   audit: AuditEvent[];
+  failedInbox?: {
+    messages: { id: number; text: string; error: string | null; receivedAt: string }[];
+    catalog: ItemDef[];
+  };
 }
 
 export type Freshness =

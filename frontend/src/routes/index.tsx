@@ -1,4 +1,4 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import {
   createFileRoute,
   stripSearchParams,
@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router";
 
 import { AttentionHeader, MapCorner } from "@/components/monitor/MapOverlays";
+import { FailedInbox } from "@/components/monitor/FailedInbox";
 import { StaleBanner } from "@/components/monitor/MonitorHeader";
 import { NavRail } from "@/components/monitor/NavRail";
 import { RecordsTabs, type RecordsTab } from "@/components/monitor/RecordsTabs";
@@ -42,7 +43,7 @@ function validateSearch(raw: Record<string, unknown>): MonitorSearch {
 
 const TITLE = "ELEOS";
 const DESCRIPTION =
-  "Read-only dashboard for an offline resupply agent: what still needs supplies, which deliveries need attention, and the evidence behind it.";
+  "Dashboard for an offline resupply agent: requests, deliveries, and failed inbox recovery.";
 
 export const Route = createFileRoute("/")({
   validateSearch,
@@ -80,6 +81,7 @@ function Monitor() {
   const search = { ...searchDefaults, ...Route.useSearch() };
   const navigate = Route.useNavigate();
   const demoState = toDemoState(search.data);
+  const queryClient = useQueryClient();
   const { data: result } = useSuspenseQuery(snapshotQueryOptions(demoState));
   const { snapshot } = result;
 
@@ -97,8 +99,6 @@ function Monitor() {
 
   const selected =
     snapshot.requests.find((request) => request.id === search.req) ?? snapshot.requests[0];
-  if (!selected)
-    return <p className="p-4 text-muted-foreground">This snapshot holds no requests.</p>;
 
   const statusFilter = REQUEST_STATUSES.some((status) => status === search.status)
     ? search.status
@@ -108,7 +108,7 @@ function Monitor() {
 
   // Details sit below the queue on narrow screens, so bring them into view after a pick.
   const select = (id: string, reveal: boolean) => {
-    void update(id === selected.id ? { req: id } : { req: id, flight: "" });
+    void update(id === selected?.id ? { req: id } : { req: id, flight: "" });
     if (reveal && window.matchMedia("(max-width: 1023px)").matches) scrollToSection("details");
   };
 
@@ -119,7 +119,7 @@ function Monitor() {
 
   // Attention shortcuts on the map: pick the request and show its details.
   const focusRequest = (id: string) => {
-    void update(id === selected.id ? { req: id } : { req: id, flight: "" });
+    void update(id === selected?.id ? { req: id } : { req: id, flight: "" });
     scrollToSection("details");
   };
 
@@ -136,58 +136,74 @@ function Monitor() {
         onDemoState={(state) => void update({ data: state })}
       />
       <main className="min-w-0 flex-1">
-        <section
-          id="map"
-          aria-label="Map"
-          className="flex h-[70dvh] scroll-mt-14 flex-col overflow-hidden border-b border-border bg-background lg:h-dvh lg:scroll-mt-0"
-        >
-          <StaleBanner result={result} />
-          <AttentionHeader
-            snapshot={snapshot}
-            onSelect={focusRequest}
-            onShowClarifications={showClarifications}
-          >
-            <a
-              href="#queue"
-              onClick={(event) => {
-                event.preventDefault();
-                scrollToSection("queue");
-              }}
-              className="hidden rounded-full border border-border px-3 py-1 text-sm font-semibold hover:bg-accent lg:block"
-            >
-              Queue & details ↓
-            </a>
-          </AttentionHeader>
-          <div className="relative min-h-0 flex-1">
-            <RequestGrid
-              requests={snapshot.requests}
-              flights={snapshot.flights}
-              selectedId={selected.id}
-              onSelect={(id) => select(id, true)}
-            />
-            <MapCorner snapshot={snapshot} selected={selected} onSelect={focusRequest} />
-          </div>
-        </section>
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-px bg-border lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
-          <RequestQueue
-            snapshot={snapshot}
-            selectedId={selected.id}
-            query={search.q}
-            statusFilter={statusFilter}
-            onQuery={(value) => void update({ q: value })}
-            onStatusFilter={(value) => void update({ status: value })}
-            onSelect={select}
-          />
-          <RequestDetails snapshot={snapshot} request={selected} onOpenFlight={openFlight} />
-        </div>
-        <RecordsTabs
-          snapshot={snapshot}
-          request={selected}
-          tab={tab}
-          openFlightId={search.flight}
-          onTab={(value) => void update({ tab: value })}
-          onToggleFlight={(id) => void update((prev) => ({ flight: prev.flight === id ? "" : id }))}
+        <FailedInbox
+          inbox={snapshot.failedInbox}
+          requests={snapshot.requests}
+          stale={result.freshness.state === "stale"}
+          refresh={() =>
+            queryClient.invalidateQueries({ queryKey: snapshotQueryOptions(demoState).queryKey })
+          }
         />
+        {!selected ? (
+          <p className="p-4 text-muted-foreground">This snapshot holds no requests.</p>
+        ) : (
+          <>
+            <section
+              id="map"
+              aria-label="Map"
+              className="flex h-[70dvh] scroll-mt-14 flex-col overflow-hidden border-b border-border bg-background lg:h-dvh lg:scroll-mt-0"
+            >
+              <StaleBanner result={result} />
+              <AttentionHeader
+                snapshot={snapshot}
+                onSelect={focusRequest}
+                onShowClarifications={showClarifications}
+              >
+                <a
+                  href="#queue"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    scrollToSection("queue");
+                  }}
+                  className="hidden rounded-full border border-border px-3 py-1 text-sm font-semibold hover:bg-accent lg:block"
+                >
+                  Queue & details ↓
+                </a>
+              </AttentionHeader>
+              <div className="relative min-h-0 flex-1">
+                <RequestGrid
+                  requests={snapshot.requests}
+                  flights={snapshot.flights}
+                  selectedId={selected.id}
+                  onSelect={(id) => select(id, true)}
+                />
+                <MapCorner snapshot={snapshot} selected={selected} onSelect={focusRequest} />
+              </div>
+            </section>
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-px bg-border lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
+              <RequestQueue
+                snapshot={snapshot}
+                selectedId={selected.id}
+                query={search.q}
+                statusFilter={statusFilter}
+                onQuery={(value) => void update({ q: value })}
+                onStatusFilter={(value) => void update({ status: value })}
+                onSelect={select}
+              />
+              <RequestDetails snapshot={snapshot} request={selected} onOpenFlight={openFlight} />
+            </div>
+            <RecordsTabs
+              snapshot={snapshot}
+              request={selected}
+              tab={tab}
+              openFlightId={search.flight}
+              onTab={(value) => void update({ tab: value })}
+              onToggleFlight={(id) =>
+                void update((prev) => ({ flight: prev.flight === id ? "" : id }))
+              }
+            />
+          </>
+        )}
       </main>
     </div>
   );
