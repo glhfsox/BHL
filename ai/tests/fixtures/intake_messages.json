@@ -5,6 +5,7 @@
     "expected": {
       "sender": "Birch-2", "sender_quote": "this is Birch-2",
       "location": "near the tree line", "location_quote": "near the tree line",
+      "x_km": null, "y_km": null, "landmark": "tree line", "offset_km": null, "direction": null,
       "casualties": 2, "casualties_quote": "two wounded",
       "items": [
         {"name": "tourniquets", "quantity": 6, "mode": "set", "quote": "six tourniquets", "mode_quote": null},
@@ -18,6 +19,7 @@
     "expected": {
       "sender": "Oak-7", "sender_quote": "Oak-7 here",
       "location": null, "location_quote": null,
+      "x_km": null, "y_km": null, "landmark": null, "offset_km": null, "direction": null,
       "casualties": 1, "casualties_quote": "one wounded",
       "items": [
         {"name": "bandages", "quantity": 3, "mode": "set", "quote": "3 bandages", "mode_quote": null},
@@ -31,6 +33,7 @@
     "expected": {
       "sender": "Pine-1", "sender_quote": "This is Pine-1",
       "location": "at the old mill", "location_quote": "at the old mill",
+      "x_km": null, "y_km": null, "landmark": "old mill", "offset_km": null, "direction": null,
       "casualties": null, "casualties_quote": null,
       "items": [
         {"name": "water", "quantity": null, "mode": "set", "quote": "some water", "mode_quote": null},
@@ -44,6 +47,7 @@
     "expected": {
       "sender": "Birch-2", "sender_quote": "Birch-2 again",
       "location": null, "location_quote": null,
+      "x_km": null, "y_km": null, "landmark": null, "offset_km": null, "direction": null,
       "casualties": null, "casualties_quote": null,
       "items": [
         {"name": "tourniquets", "quantity": 2, "mode": "add", "quote": "2 more tourniquets", "mode_quote": "also need 2 more"}
@@ -56,6 +60,7 @@
     "expected": {
       "sender": "Elm-4", "sender_quote": "this is Elm-4",
       "location": "grid 3.5 7.0", "location_quote": "grid 3.5 7.0",
+      "x_km": 3.5, "y_km": 7.0, "landmark": null, "offset_km": null, "direction": null,
       "casualties": 3, "casualties_quote": "three wounded",
       "items": [
         {"name": "rounds", "quantity": 25, "mode": "set", "quote": "twenty-five rounds", "mode_quote": null},

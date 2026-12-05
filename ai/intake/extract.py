@@ -27,11 +27,20 @@ class Item(BaseModel):
     mode_quote: str | None
 
 
+Direction = Literal["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+
+
 class Extraction(BaseModel):
     sender: str | None
     sender_quote: str | None
     location: str | None
     location_quote: str | None
+    # How to place `location` on the grid (km from the post, x east, y north); the location step resolves it.
+    x_km: float | None
+    y_km: float | None
+    landmark: str | None
+    offset_km: float | None
+    direction: Direction | None
     casualties: int | None
     casualties_quote: str | None
     items: list[Item]

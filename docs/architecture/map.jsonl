@@ -10,7 +10,7 @@
 
 {"from":"message_generator","to":"sqlite_store","data":"radio messages"}
 {"from":"knowledge_base","to":"sqlite_store","data":"rule sections"}
-{"from":"sqlite_store","to":"intake_processor","data":"new inbox messages"}
+{"from":"sqlite_store","to":"intake_processor","data":"new inbox messages, landmarks, senders' last places"}
 {"from":"intake_processor","to":"ollama","data":"extraction prompt"}
 {"from":"intake_processor","to":"sqlite_store","data":"requests"}
 {"from":"sqlite_store","to":"dispatch_agent","data":"requests, stock, fleet, flights, rule sections"}

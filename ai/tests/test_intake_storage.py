@@ -179,3 +179,54 @@ def test_ollama_down_never_counts_toward_max_tries(db):
     for _ in range(4):
         loop.tick(db, chat, max_tries=2, strikes=strikes)
     assert (inbox(db, mid)["status"], inbox(db, mid)["attempts"]) == ("pending", 4)
+
+
+LANDMARKS = {"landmarks": [{"name": "tree_line", "x_km": 4.2, "y_km": 6.1, "aliases": ["the tree line", "treeline"]},
+                           {"name": "water_tower", "x_km": -2.0, "y_km": 3.5, "aliases": ["tower"]}]}  # fmt: skip
+NO_PLACE = json.dumps({**CLEAR["expected"], "location": None, "location_quote": None, "landmark": None})
+
+
+def placed(db, rid, sender="Birch-2", at="2026-12-05T16:00:00Z", source="landmark", xy=(4.2, 6.1)):
+    store.save_request(db, {"id": rid, "status": "open", "sender": sender, "x_km": xy[0], "y_km": xy[1],
+                            "location_source": source, "received_at": at})  # fmt: skip
+
+
+def test_landmarks_come_from_the_store_with_their_names(db):
+    store.seed(db, LANDMARKS)
+    assert storage.load_landmarks(db) == {"tree line": (4.2, 6.1), "the tree line": (4.2, 6.1),
+                                          "treeline": (4.2, 6.1), "water tower": (-2.0, 3.5), "tower": (-2.0, 3.5)}
+
+
+def test_post_comes_from_the_knowledge_base(db):
+    assert storage.post_place(db) == (0.0, 0.0)
+
+
+def test_landmark_message_gets_its_place(db):
+    store.seed(db, LANDMARKS)
+    post(db)
+    loop.tick(db, chat_with(GOOD)[0])
+    req = db.execute("SELECT * FROM requests").fetchone()
+    assert (req["status"], req["x_km"], req["y_km"], req["location_source"]) == ("open", 4.2, 6.1, "landmark")
+    assert req["location_note"] == "near the tree line"
+
+
+def test_last_place_window_sender_and_source(db):
+    placed(db, "R-1", at="2026-12-05T15:50:00Z", xy=(1.0, 1.0))
+    placed(db, "R-2", sender="Oak-7", at="2026-12-05T16:01:00Z", xy=(9.0, 9.0))
+    placed(db, "R-3", at="2026-12-05T16:01:00Z", source="last_place", xy=(5.0, 5.0))
+    assert storage.last_place(db, "birch 2", "2026-12-05T16:00:00Z", 10) == (1.0, 1.0)
+    assert storage.last_place(db, "Birch-2", "2026-12-05T16:00:01Z", 10) is None  # 10 min 1 s ago: too old
+    assert storage.last_place(db, None, "2026-12-05T16:00:00Z", 10) is None
+
+
+def test_message_without_a_place_takes_the_recent_one_else_asks(db):
+    placed(db, "R-1", at="2026-12-05T15:55:00Z")
+    post(db)  # received 16:02:11, 7 min later
+    loop.tick(db, chat_with(NO_PLACE)[0])
+    req = db.execute("SELECT * FROM requests WHERE id = 'R-2'").fetchone()
+    assert (req["status"], req["x_km"], req["location_source"]) == ("open", 4.2, "last_place")
+    post(db)
+    loop.tick(db, chat_with(NO_PLACE)[0], last_place_min=5)
+    req = db.execute("SELECT * FROM requests WHERE id = 'R-3'").fetchone()
+    assert (req["status"], req["x_km"]) == ("needs_clarification", None)
+    assert req["clarification"].startswith("Where are you?")

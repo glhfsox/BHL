@@ -3,19 +3,21 @@
 Two kinds of problems, handled differently:
 - the model got it wrong (a quote not in the message, a number that does not match its quote, `add` without its
   words, an item listed twice) → `Failed` with the errors, so the caller can feed them back and ask again;
-- the message lacks something (no location, no quantity, an item we do not know) → a `Draft` in
-  `needs_clarification` with a question. Never retried: a retry would push the model to invent the value.
+- the message lacks something (no quantity, an item we do not know) → a `Draft` in `needs_clarification` with a
+  question. Never retried: a retry would push the model to invent the value.
 
-A `Draft` holds the request in the shape `store.save_request` takes (contracts/data/store.md); `location_note` keeps
-the raw place phrase for the location step (T6). The store adds `id`, the inbox link and the times.
+A `Draft` holds the request in the shape `store.save_request` takes (contracts/data/store.md), without its place:
+the location step (`intake/location.py`) needs the store's landmarks and the sender's last place, so it runs later on
+`Draft.extraction` and asks "Where are you?" if needed. The store adds `id`, the inbox link and the times.
 """
 
 import difflib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from text_to_num import alpha2digit
 
+from intake import location
 from intake.extract import Extraction, Item
 
 SKU_CUTOFF = 0.8  # difflib ratio to accept a garbled name as an alias ("turnikets" → tourniquets is 0.8)
@@ -28,6 +30,7 @@ NUMBER = re.compile(r"\d+(?:\.\d+)?")
 @dataclass
 class Draft:
     request: dict
+    extraction: Extraction | None = field(default=None, compare=False)
 
 
 @dataclass
@@ -111,6 +114,7 @@ def validate(text: str, ex: Extraction, aliases: dict[str, str]) -> Draft | Fail
         check_quote("sender", ex.sender_quote, ex.sender)
     if ex.location is not None:
         check_quote("location", ex.location_quote, ex.location)
+    errors.extend(location.check(ex))
     if ex.casualties is not None and check_quote("casualties", ex.casualties_quote):
         check_number("casualties", ex.casualties, ex.casualties_quote)
 
@@ -142,8 +146,6 @@ def validate(text: str, ex: Extraction, aliases: dict[str, str]) -> Draft | Fail
 
     if errors:
         return Failed(errors)
-    if ex.location is None:
-        questions.insert(0, "Where are you?")
     request = {
         "status": "needs_clarification" if questions else "open",
         "sender": ex.sender,
@@ -155,7 +157,7 @@ def validate(text: str, ex: Extraction, aliases: dict[str, str]) -> Draft | Fail
         "items": items,
         "unclear_items": unclear,
     }
-    return Draft(request)
+    return Draft(request, ex)
 
 
 def name_in_quote(name: str, quote: str) -> bool:
