@@ -56,7 +56,7 @@ def flight_card(kind: str, report: dict, flight: dict, cargo: dict, request: dic
     if outcome == "lost":
         lines.append(f"Lost:      {lost(flight)}: {amounts(cargo)}, the spool and drone {flight['drone_id']}")
     elif outcome == "returned":
-        why = f" ({report['cause']})" if report.get("cause") else ""
+        why = f" ({plain(report['cause'])})" if report.get("cause") else ""
         lines.append(f"Returned:  {amounts(cargo)} back in stock{why}")
     else:
         lines.append(f"Dropped:   {amounts(dropped)} of {amounts(cargo)}")

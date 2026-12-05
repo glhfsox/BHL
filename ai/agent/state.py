@@ -65,7 +65,7 @@ def _row(db, r, params: dict, now: datetime) -> dict:
     levels = [i for i in items if i["still_needed"]] + unclear
     last_loss = db.execute(
         "SELECT flight_id, cause, at_km, drone_id, spool_type_id FROM flights"
-        " WHERE status = 'lost' AND dest_x_km = ? AND dest_y_km = ? ORDER BY ended_at DESC, flight_id DESC LIMIT 1",
+        " WHERE status = 'lost' AND dest_x_km = ? AND dest_y_km = ? ORDER BY ended_at DESC, rowid DESC LIMIT 1",
         (r["x_km"], r["y_km"]),
     ).fetchone()
     if last_loss:
