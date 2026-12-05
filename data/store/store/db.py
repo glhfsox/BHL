@@ -34,6 +34,9 @@ def connect(path=None):
 
 def init_db(conn):
     conn.executescript(SCHEMA.read_text(encoding="utf-8"))
+    # Columns added after a file was created: CREATE TABLE IF NOT EXISTS skips them.
+    if "split_from" not in {r["name"] for r in conn.execute("PRAGMA table_info(requests)")}:
+        conn.execute("ALTER TABLE requests ADD COLUMN split_from TEXT REFERENCES requests(id)")
 
 
 @contextmanager

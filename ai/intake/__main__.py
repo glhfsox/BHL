@@ -1,0 +1,28 @@
+"""Start intake: `./run-intake.sh` in ai/ (puts data/store on PYTHONPATH). Stops cleanly on Ctrl-C or SIGTERM.
+
+The shared file is `BHL_DB_PATH`; run the KB loader and `store init` first (contracts/data/store.md).
+"""
+
+import logging
+import signal
+import sys
+import threading
+
+from intake import config, loop, storage
+
+
+def main() -> int:
+    logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    stop = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: stop.set())
+    settings, db, strikes = config.load(), storage.connect(), {}
+    try:
+        loop.run(stop, settings.poll_seconds, lambda: loop.tick(db, max_tries=settings.max_tries, strikes=strikes))
+    finally:
+        db.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

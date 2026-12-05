@@ -1,7 +1,7 @@
 # Contract: knowledge base and item catalog — DRAFT
 
-> **Status: draft, not final.** Owner: spdsslg (`data/`). Table names and the main keys (`items.sku`, `drone_types.type_id`, `spool_types.type_id`, `kb_sections.id`) are what others should code against; columns and numbers may still change. Open points are listed at the end.
-> Answers #31 (who owns the item catalog: spdsslg) and #32 (rules as data). Fits the store proposal in #33.
+> **Status: draft.** Owner: spdsslg (`data/`). Settled: the file format, the table names, the keys (`items.sku`, `drone_types.type_id`, `spool_types.type_id`, `kb_sections.id`), section ids, `source`, section history (SCD type 4). Still open: the numbers, and the points at the end.
+> Answers #31 (who owns the item catalog: spdsslg) and #32 (rules as data). Fits the store contract in [store.md](store.md).
 
 ## Idea
 
@@ -14,7 +14,14 @@ The rules the dispatch agent cites, and the numbers its code uses, are written b
 
 ## Source format (`data/kb/*.md`)
 
-Each section has an explicit, stable id in its heading: `{#slug}`. Its id in the database is `kb/<file>#<slug>`. Ids never change once they exist (they end up in the audit log).
+Markdown with one optional fenced `toml` block per section (settled: markdown, not TOML only, because citations and the dataset documentation open as readable pages).
+
+Every file has the same structure:
+- `# Title` once, then sections.
+- Each section starts with `## Heading {#slug}`. The slug is `[a-z0-9-]+` and is the section's permanent id. Its id in the database is `kb/<file>#<slug>`, as text (settled). Ids never change once they exist: they end up on the proposal card and in the audit log.
+- Below the heading: prose (the rule, why, where the numbers come from), then at most one `toml` block.
+- A `toml` block may only use `[[urgency_levels]]`, `[[items]]`, `[[drone_types]]`, `[[spool_types]]`, `[params]`. Each row it holds gets `kb_ref` = the section's id.
+- The loader never reads values from the prose; the prose is stored as it is.
 
 ````markdown
 ## Urgency levels {#urgency-levels}
@@ -45,29 +52,64 @@ casualty_cap    = { value = 50, unit = "points" }
 ````
 
 - A `toml` block is optional: a section can be text only.
-- `source` defaults to `"assumed"` when a value does not give one.
-- Planned files: `triage.md` (urgency, casualties, waiting, how terms combine, tie-break), `catalog.md` (items), `fleet.md` (drone and spool types, distance), `operations.md` (loss limit, partial delivery, overdue).
+- `source` (text, settled) says where a value comes from: `"assumed"` for our own guess, or a reference such as `"manufacturer spec"`. It defaults to `"assumed"`.
+- Files: `triage.md` (urgency, unclear items, casualties, waiting, how terms combine, tie-break), `catalog.md` (items), `fleet.md` (grid and distance, drone and spool types), `operations.md` (loss limit, partial delivery, overdue).
 
 ## Tables
 
-Eight tables plus one search index. All are written only by the loader; everyone else reads.
+Ten tables (with `kb_migrations`) plus one search index. All are written only by the loader; everyone else reads.
 
 ### `kb_sections` — rule text
 
 ```sql
 CREATE TABLE kb_sections (
-  id     TEXT PRIMARY KEY,     -- 'kb/triage.md#urgency-levels'
-  file   TEXT NOT NULL,        -- 'kb/triage.md'
-  slug   TEXT NOT NULL,        -- 'urgency-levels'
-  title  TEXT NOT NULL,        -- 'Urgency levels'
-  text   TEXT NOT NULL         -- section text, toml block removed
+  id        TEXT PRIMARY KEY,  -- 'kb/triage.md#urgency-levels'
+  file      TEXT NOT NULL,     -- 'kb/triage.md'
+  slug      TEXT NOT NULL,     -- 'urgency-levels'
+  title     TEXT NOT NULL,     -- 'Urgency levels'
+  text      TEXT NOT NULL,     -- section text, toml block removed
+  version   INTEGER NOT NULL,  -- current version, see kb_section_versions
+  hash      TEXT NOT NULL,     -- sha256 (first 12 hex) of the section's raw markdown, toml block included
+  loaded_at TEXT NOT NULL      -- ISO-8601 UTC of the load that created the current version
 );
 CREATE VIRTUAL TABLE kb_fts USING fts5(title, text, content = 'kb_sections', content_rowid = 'rowid');
 ```
 
-| id | file | slug | title | text |
-|---|---|---|---|---|
-| kb/triage.md#urgency-levels | kb/triage.md | urgency-levels | Urgency levels | A request takes the level of its most urgent item... |
+| id | file | slug | title | text | version | hash | loaded_at |
+|---|---|---|---|---|---|---|---|
+| kb/triage.md#urgency-levels | kb/triage.md | urgency-levels | Urgency levels | A request takes the level of its most urgent item... | 1 | 3f9a0c1d22be | 2026-12-05T16:40:00Z |
+
+`kb_sections` holds only the current version, so its `id` stays unique and the other KB tables keep simple foreign keys to it.
+
+### `kb_section_versions` — every version ever loaded (SCD type 4)
+
+```sql
+CREATE TABLE kb_section_versions (
+  section_id TEXT    NOT NULL,  -- 'kb/triage.md#casualties' (no FK: history outlives a removed section)
+  version    INTEGER NOT NULL,  -- 1, 2, 3 … per section
+  hash       TEXT    NOT NULL,  -- how the loader sees that the section changed
+  title      TEXT    NOT NULL,
+  raw        TEXT    NOT NULL,  -- the section's full markdown, toml block with its numbers included
+  loaded_at  TEXT    NOT NULL,
+  PRIMARY KEY (section_id, version)
+);
+```
+
+| section_id | version | hash | title | raw | loaded_at |
+|---|---|---|---|---|---|
+| kb/triage.md#casualties | 1 | 3f9a0c1d22be | Casualties | Each wounded person adds points… `casualty_points = { value = 10 … }` | 2026-12-05T16:40:00Z |
+| kb/triage.md#casualties | 2 | b71e44a0c913 | Casualties | Each wounded person adds points… `casualty_points = { value = 15 … }` | 2026-12-05T18:02:00Z |
+
+**Rule version (settled).**
+- Append-only: the loader adds a row when a section's hash differs from its latest version, and never changes or deletes rows. All history is kept (no pruning; a section is about 0.5 KB).
+- The numbers live in the section's `toml` block, so changing any number makes a new version.
+- **Whoever logs a score or a check records `kb_ref` and `kb_version`** (two fields, e.g. `kb/triage.md#casualties`, `1`). `/why` then shows the exact text and numbers used:
+
+```sql
+SELECT title, raw FROM kb_section_versions WHERE section_id = ? AND version = ?;
+```
+
+- A new database starts every section at version 1; the audit log lives in the same file, so they stay consistent.
 
 `search_kb` (K2):
 ```sql
@@ -116,7 +158,7 @@ CREATE TABLE items (
 | water_l | Drinking water | l | 1.0 | water_food | assumed | kb/catalog.md#water-food |
 | ammo_556_box | 5.56 ammunition, box of 30 | box | 0.5 | ammunition | assumed | kb/catalog.md#ammunition |
 
-The score cites the level's `kb_ref` (`items → urgency_levels.kb_ref`); `items.kb_ref` cites the item description.
+Every item has exactly one urgency level. Two required foreign keys (settled): `urgency_level` → the level, which the score cites (`items → urgency_levels.kb_ref`); `kb_ref` → the catalog section that describes the item (what it is, its unit, where the weight comes from).
 
 ### `item_aliases` — words that mean an item (intake, later voice)
 
@@ -219,20 +261,31 @@ CREATE TABLE spool_types (
 | `flight_cargo` (store) | `sku` | `items.sku` |
 | `fleet` (store) | `type_id` | `drone_types.type_id` |
 | `spools`, `flights` (store) | `spool_type_id` | `spool_types.type_id` |
-| `events.payload` (store) | score terms and checks | `kb_sections.id` as text, no foreign key |
+| `events.payload` (store) | score terms and checks | `kb_ref` + `kb_version` → `kb_section_versions`, as values, no foreign key |
 
-## Loader rules
+## Loader rules (settled)
 
-- `python3 data/kb/load_kb.py` reads `data/kb/*.md` and writes everything in **one transaction**. It can be run again at any time.
-- Rows are updated in place by key, not deleted and re-inserted, so the store's foreign keys stay valid.
-- It refuses to remove an `sku` or type that the store still uses, and refuses a section id that disappeared but is still referenced.
-- It fails if: a `kb_ref` points to a missing section; an item points to a missing urgency level; two items share an alias; a `kb_params` row has both or neither value column.
-- It rebuilds `kb_fts` at the end.
+```bash
+python3 data/kb/load_kb.py                 # BHL_DB_PATH, default data/var/bhl.db (relative paths from the repo root)
+python3 data/kb/load_kb.py --db /tmp/x.db  # another file
+```
+
+Run it before the store's `init` (the store's tables point to `items`, `inbox`, `drone_types`, `spool_types`). Every run, in **one transaction** (`BEGIN IMMEDIATE`); any error rolls back the whole run and nothing changes:
+
+1. **Schema migrations.** Applies the numbered schema steps not yet recorded in `kb_migrations(version, applied_at)`. Step 1 creates every table in this contract and in [inbox.md](inbox.md). A later step changes the tables of an existing file (e.g. `ALTER TABLE … ADD COLUMN`), so nobody has to delete `bhl.db`. Not `PRAGMA user_version`: the file is shared with the store.
+2. **Read and validate** `data/kb/*.md` in sorted file order (`README.md` excluded), all before writing anything. It fails on: a `##` heading without `{#slug}`; a duplicate section id; a `toml` block that does not parse, has an unknown table or field, or misses a required field; a duplicate key (`sku`, `type_id`, level id, param key); an item with an unknown urgency level; one alias for two items; a param that is not `{ value = number or text }`; a param the other zones read (the keys in the `kb_params` table above) missing.
+3. **Write only what changed.** A section whose hash is unchanged is not touched (`loaded_at` and `version` stay). A changed or new section gets a new `kb_section_versions` row and `kb_sections.version` + 1. Other rows are upserted by key; rows no longer in the files are deleted.
+4. **Refuse to remove what the store uses.** Deleting an `sku`, drone type or spool type that a store table still references fails with a message naming it.
+5. **Rebuild** `kb_fts`.
+
+So the result is deterministic: the same files give the same rows, and running twice in a row changes nothing. All history is kept (no pruning).
+
+From Python (stdlib only), with `data/kb` on `sys.path`: `import load_kb; load_kb.load(db_path)` returns a summary; `load_kb.search(conn, "bleeding wound")` runs `search_kb` with each word quoted.
 
 ## Open points (not settled)
 
-1. **Section id format.** Proposed `kb/<file>#<slug>` with explicit `{#slug}` in the heading. Alternative: numbered sections (`§2`), which shift when a section is inserted.
-2. **`source` vs `assumed`.** This draft uses `source TEXT` (`assumed` or a citation); #33 proposes `assumed INTEGER 0/1`. One of them.
-3. **Rule version.** Proposed: the loader stores a hash of all KB files, and each logged score records the version it used, so old proposals still explain themselves after a rule changes. Needs the store (#33) and the dispatch agent (#32).
-4. **Landmarks (#29).** Not in this contract; asked of the store. If the store takes it, the same pattern as `item_aliases` is suggested.
-5. **The numbers** are the starting guesses from #32 and are all `assumed`.
+1. **The numbers** are the starting guesses from #32 and are all `assumed`.
+
+Settled: no link between drone and spool types (any spool fits any drone; the weight check decides per flight). #40: sections `kb/triage.md#unclear-items` and `kb/triage.md#waiting` state that an item waiting for a quantity still scores through its urgency level, and that waiting time counts from the first message, not reset by a clarification or a split.
+
+Landmarks (#29) are in the store ([store.md](store.md)), not here.

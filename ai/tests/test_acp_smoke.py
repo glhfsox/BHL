@@ -1,64 +1,89 @@
 """The agent answers over stdio the way an ACP client (the IDE) talks to it."""
 
 import asyncio
+import json
+import os
 import sys
 from pathlib import Path
 
-import pytest
 from acp import PROTOCOL_VERSION, spawn_agent_process
 from acp.interfaces import Client
 from acp.schema import AllowedOutcome, RequestPermissionResponse, TextContentBlock
+from storekit import new_db, proposal, request
 
 AI_DIR = Path(__file__).resolve().parents[1]
-TURNS_OVER = "<all prompt turns returned>"
 
 
 class Operator(Client):
-    def __init__(self, choice: str) -> None:
-        self.choice, self.said, self.asked = choice, [], []
+    def __init__(self, *choices: str) -> None:
+        self.choices, self.said, self.asked = list(choices), [], []
 
     def on_connect(self, conn) -> None:
         pass
 
     async def session_update(self, session_id, update, **kwargs) -> None:
         if getattr(update, "session_update", "") == "agent_message_chunk":
-            self.said.append(update.content.text)
+            self.said.append(update.content.text.strip())
 
     async def request_permission(self, session_id, tool_call, options, **kwargs) -> RequestPermissionResponse:
         self.asked.append([option.option_id for option in options])
-        return RequestPermissionResponse(outcome=AllowedOutcome(option_id=self.choice, outcome="selected"))
+        return RequestPermissionResponse(outcome=AllowedOutcome(option_id=self.choices.pop(0), outcome="selected"))
 
 
-async def talk(operator: Operator, *prompts: str, linger: float = 0) -> None:
-    async with spawn_agent_process(operator, sys.executable, "-m", "agent", cwd=AI_DIR) as (conn, _):
-        await conn.initialize(protocol_version=PROTOCOL_VERSION)
-        session = await conn.new_session(cwd=str(AI_DIR))
-        for text in prompts:
-            await conn.prompt(session_id=session.session_id, prompt=[TextContentBlock(text=text)])
-        operator.said.append(TURNS_OVER)
-        await asyncio.sleep(linger)
+def talk(operator: Operator, db_path: Path, *prompts: str, proposals: list | None = None) -> list[str]:
+    script = db_path.with_name("proposals.json")
+    script.write_text(json.dumps(proposals or []))
+    env = {**os.environ, "PYTHONPATH": str(AI_DIR.parent / "data" / "store"), "BHL_DB_PATH": str(db_path)}
+    if proposals is not None:
+        env["DISPATCH_SCRIPT"] = str(script)
+
+    async def run() -> list[str]:
+        async with spawn_agent_process(operator, sys.executable, "-m", "agent", cwd=AI_DIR, env=env) as (conn, _):
+            await conn.initialize(protocol_version=PROTOCOL_VERSION)
+            session = await conn.new_session(cwd=str(AI_DIR))
+            stops = []
+            for text in prompts:
+                answer = await conn.prompt(session_id=session.session_id, prompt=[TextContentBlock(text=text)])
+                stops.append(answer.stop_reason)
+            return stops
+
+    return asyncio.run(asyncio.wait_for(run(), timeout=30))
 
 
-@pytest.mark.parametrize(("choice", "expected"), [("approve", "Approved"), ("reject", "Rejected")])
-def test_echo_and_permission(choice: str, expected: str) -> None:
-    operator = Operator(choice)
-    asyncio.run(asyncio.wait_for(talk(operator, "hello", "/permit"), timeout=20))
-    assert operator.said[0] == "echo: hello"
-    assert operator.asked == [["approve", "reject"]]
-    assert operator.said[1].startswith(expected)
+def ready(tmp_path) -> Path:
+    db = new_db(tmp_path / "bhl.db")
+    request(db, "R-1", tourniquet=2)
+    db.close()
+    return tmp_path / "bhl.db"
 
 
-@pytest.mark.parametrize(
-    ("prompt", "expected"), [("/card", "NEXT DELIVERY"), ("/later abc", "Usage"), ("/later -1", "Usage")]
-)
-def test_command_reply(prompt: str, expected: str) -> None:
+def test_next_shows_the_card_asks_and_creates_the_flight(tmp_path) -> None:
     operator = Operator("approve")
-    asyncio.run(asyncio.wait_for(talk(operator, prompt), timeout=20))
-    assert expected in operator.said[0]
+    assert talk(operator, ready(tmp_path), "/next", "/outcome", proposals=[proposal(tourniquet=2)]) == ["end_turn"] * 2
+    assert operator.asked == [["approve", "skip", "drone_unavailable", "hold", "other"]]
+    assert "NEXT DELIVERY   request R-1 → Birch-2" in operator.said[0]
+    assert operator.said[1] == "Approved: flight F-1 created." and operator.said[2].startswith("F-1  approved  R-1  D-1")
 
 
-def test_later_arrives_after_the_turn() -> None:
-    operator = Operator("approve")
-    asyncio.run(asyncio.wait_for(talk(operator, "/later 0.2", linger=1), timeout=20))
-    assert operator.said[-1].startswith("Late message")
-    assert operator.said.index(TURNS_OVER) < len(operator.said) - 1
+def test_the_reason_arrives_in_the_next_turn(tmp_path) -> None:
+    operator = Operator("other", "approve")
+    proposals = [proposal(tourniquet=2), proposal(drone="D-2", tourniquet=2)]
+    talk(operator, ready(tmp_path), "/next", "/outcome", "too close to the front", "/release R-1", proposals=proposals)
+    assert operator.said[1].startswith("Why not?")
+    assert operator.said[2] == "This round waits for your reason: type it, or /cancel."
+    assert "attempt 2 of 3" in operator.said[3] and operator.said[4] == "Approved: flight F-1 created."
+    assert operator.said[5] == "Refused by the store: not_held: R-1."
+
+
+def test_plain_text_gets_the_command_list_and_next_needs_a_source(tmp_path) -> None:
+    operator = Operator()
+    talk(operator, ready(tmp_path), "hello", "/next", "/drone D-1")
+    assert operator.said[0].startswith("Commands:\n/next") and "DISPATCH_SCRIPT" in operator.said[1]
+    assert operator.said[2].startswith("Usage: /drone")
+
+
+def test_a_database_that_is_not_set_up_is_reported_not_a_crash(tmp_path) -> None:
+    operator = Operator()
+    talk(operator, tmp_path / "empty.db", "/next", "/outcome", proposals=[proposal(tourniquet=2)])
+    assert len(operator.said) == 2
+    assert all(reply.startswith("The database is not ready (no such table") for reply in operator.said)

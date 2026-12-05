@@ -8,3 +8,38 @@ Local agents. Owners: glhfsox (dispatch agent, operator flow), oshuptar (intake 
 - To try it in a JetBrains IDE: copy `acp.example.json` to `~/.jetbrains/acp.json` and put the absolute path to `run-agent.sh` in `command`.
 - To see the protocol traffic, set `ACP_LOG` to a file path in the `env` of `acp.json`: `run-agent.sh` then appends every line from the IDE (`IDE>`) and from the agent (`AGT>`) with the time, plus the agent's stderr.
 - Tests that need the model are not part of `check.sh`.
+- `intake/` is the intake processor: a background poller, no ACP, no HTTP API. Start: `./run-intake.sh` from ai/ (puts data/store on PYTHONPATH; stops on Ctrl-C or SIGTERM), after the KB loader and `store init`. It reads `pending` inbox rows in id order; a request is saved with `store.save_request`, which sets the row `done` in the same transaction; a message the model cannot get right, or the store refuses, becomes `failed`; Ollama unreachable or a busy file leaves the row `pending` (attempts + 1, `error` set) for as long as it lasts; any other error does the same, but after `INTAKE_MAX_TRIES` (default 5) the row becomes `failed`. Settings are env vars: `BHL_DB_PATH` (the shared file), `INTAKE_POLL_SECONDS` (default 2), `INTAKE_MAX_TRIES` (default 5), `OLLAMA_HOST` (default `http://localhost:11434`), `OLLAMA_MODEL` (default `qwen3:8b`). Try extraction on the real model: `uv run python -m intake.extract "<message>"`. Code: `intake/extract.py` (model call), `intake/validate.py` (quotes, numbers, skus checked in code), `intake/process.py` (extract → validate, 2 retries with the errors fed back), `intake/storage.py` (inbox and store access, ids `R-<n>`), `intake/loop.py` (the tick).
+- Ollama (Docker, `qwen3:8b`, port 11434): [ollama/README.md](ollama/README.md).
+
+## Dispatch agent: commands
+
+| Command | Does |
+|---|---|
+| `/next` | one round: up to three proposals, each shown as a card with five options (Approve, Skip for now, Drone unavailable, Hold request, Other reason…). After "Other reason…" the next message is the reason |
+| `/outcome` | lists flights not finished yet; `/outcome F-7 delivered\|lost\|returned [cause]` reports one as the operator |
+| `/release R-12` | puts a held request back in the queue |
+| `/drone D-3 ready\|maintenance [reason]` | brings a drone back or takes it out |
+| `/cancel` | drops the round that waits for a reason |
+
+Events the agent writes: [contracts/ai/events.md](../contracts/ai/events.md). Code: `agent/dispatch.py` (the round and the commands, no ACP), `agent/card.py` (card text), `agent/state.py` (reads), `agent/numbers.py` (score and flight checks, pure), `agent/round.py` (state machine).
+
+Until the model is wired, proposals come from a file: `DISPATCH_SCRIPT` is the path to a JSON list of `{"request_id", "drone_id", "spool_type_id", "items": {sku: quantity}}`; each `/next` reads it again and takes them in order. Without it `/next` says there is no source.
+
+## Try it by hand (no KB loader yet: the tests' stub stands in)
+
+```bash
+cd data/store                                      # from the repo root; DB = data/var/bhl.db unless BHL_DB_PATH is set
+mkdir -p ../var && sqlite3 ../var/bhl.db < ../../ai/tests/kb_stub.sql
+python3 -m store init --seed seed/demo.json        # drones D-1..D-4, spools, stock
+python3 - <<'PY'
+import store
+store.save_request(store.connect(), {"id": "R-1", "status": "open", "sender": "Birch-2", "x_km": 4.2, "y_km": 6.1,
+    "casualties": 2, "items": [{"sku": "tourniquet", "requested": 6, "quote": "six tourniquets"}]})
+PY
+echo '[{"request_id": "R-1", "drone_id": "D-1", "spool_type_id": "spool-10km", "items": {"tourniquet": 6}},
+       {"request_id": "R-1", "drone_id": "D-2", "spool_type_id": "spool-10km", "items": {"tourniquet": 6}},
+       {"request_id": "R-1", "drone_id": "D-3", "spool_type_id": "spool-10km", "items": {"tourniquet": 6}}]' > ../var/proposals.json
+(cd ../simulator && python3 -m sim sqlite --speed 600 --echo)   # optional, second terminal: flies approved flights
+```
+
+Then add `"DISPATCH_SCRIPT": "<repo>/data/var/proposals.json"` to the `env` of `~/.jetbrains/acp.json`, restart the agent session and type `/next`.

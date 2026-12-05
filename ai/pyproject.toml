@@ -3,7 +3,12 @@ name = "bhl-ai"
 version = "0.1.0"
 description = "Local agents: intake processor and dispatch agent"
 requires-python = ">=3.11"
-dependencies = ["agent-client-protocol"]
+dependencies = [
+    "agent-client-protocol",
+    "ollama>=0.6.5",
+    "pydantic>=2.14.4",
+    "text2num>=3.1.0",
+]
 
 [dependency-groups]
 dev = ["pytest", "ruff"]
@@ -16,3 +21,4 @@ line-length = 120
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = [".", "../data/store"]  # the store package, as contracts/data/store.md says to import it

@@ -1,0 +1,66 @@
+[
+  {
+    "id": "clear",
+    "text": "Base, this is Birch-2, two wounded, need six tourniquets and four litres of water, near the tree line",
+    "expected": {
+      "sender": "Birch-2", "sender_quote": "this is Birch-2",
+      "location": "near the tree line", "location_quote": "near the tree line",
+      "casualties": 2, "casualties_quote": "two wounded",
+      "items": [
+        {"name": "tourniquets", "quantity": 6, "mode": "set", "quote": "six tourniquets", "mode_quote": null},
+        {"name": "water", "quantity": 4, "mode": "set", "quote": "four litres of water", "mode_quote": null}
+      ]
+    }
+  },
+  {
+    "id": "no_location",
+    "text": "Oak-7 here, need 3 bandages and a splint, one wounded",
+    "expected": {
+      "sender": "Oak-7", "sender_quote": "Oak-7 here",
+      "location": null, "location_quote": null,
+      "casualties": 1, "casualties_quote": "one wounded",
+      "items": [
+        {"name": "bandages", "quantity": 3, "mode": "set", "quote": "3 bandages", "mode_quote": null},
+        {"name": "splint", "quantity": 1, "mode": "set", "quote": "a splint", "mode_quote": null}
+      ]
+    }
+  },
+  {
+    "id": "no_quantity",
+    "text": "This is Pine-1 at the old mill, send some water and batteries",
+    "expected": {
+      "sender": "Pine-1", "sender_quote": "This is Pine-1",
+      "location": "at the old mill", "location_quote": "at the old mill",
+      "casualties": null, "casualties_quote": null,
+      "items": [
+        {"name": "water", "quantity": null, "mode": "set", "quote": "some water", "mode_quote": null},
+        {"name": "batteries", "quantity": null, "mode": "set", "quote": "batteries", "mode_quote": null}
+      ]
+    }
+  },
+  {
+    "id": "add_more",
+    "text": "Birch-2 again, also need 2 more tourniquets",
+    "expected": {
+      "sender": "Birch-2", "sender_quote": "Birch-2 again",
+      "location": null, "location_quote": null,
+      "casualties": null, "casualties_quote": null,
+      "items": [
+        {"name": "tourniquets", "quantity": 2, "mode": "add", "quote": "2 more tourniquets", "mode_quote": "also need 2 more"}
+      ]
+    }
+  },
+  {
+    "id": "noisy_grid",
+    "text": "...ase this is Elm-4... grid 3.5 7.0 ... need twenty-five rounds of ... uh ... need 2 radios batteries ... three wounded",
+    "expected": {
+      "sender": "Elm-4", "sender_quote": "this is Elm-4",
+      "location": "grid 3.5 7.0", "location_quote": "grid 3.5 7.0",
+      "casualties": 3, "casualties_quote": "three wounded",
+      "items": [
+        {"name": "rounds", "quantity": 25, "mode": "set", "quote": "twenty-five rounds", "mode_quote": null},
+        {"name": "radio batteries", "quantity": 2, "mode": "set", "quote": "2 radios batteries", "mode_quote": null}
+      ]
+    }
+  }
+]
