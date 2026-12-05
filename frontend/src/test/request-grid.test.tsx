@@ -39,8 +39,4 @@ it("places every located request inside the map for negative and far coordinates
       expect(pct).toBeLessThan(100);
     }
   }
-  for (const landmark of screen.getAllByTestId("landmark")) {
-    expect(parseFloat(landmark.style.left)).toBeLessThan(100);
-    expect(parseFloat(landmark.style.top)).toBeGreaterThan(0);
-  }
 });

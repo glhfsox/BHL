@@ -42,7 +42,16 @@ export function StatusGlyph({
         />
       )}
       {attention && (
-        <circle cx="11" cy="3" r="2.6" className="fill-destructive stroke-card" strokeWidth="1" />
+        <circle
+          cx="11"
+          cy="3"
+          r="2.6"
+          className={cn(
+            attention === "returned" ? "fill-warning" : "fill-destructive",
+            "stroke-card",
+          )}
+          strokeWidth="1"
+        />
       )}
     </svg>
   );

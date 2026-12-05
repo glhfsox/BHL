@@ -138,6 +138,7 @@ function stateNote(
   status: RequestStatus,
   row: Row,
   flightCount: number,
+  endedCount: number,
   question: string | null,
 ): string {
   const parts: string[] = [];
@@ -161,7 +162,7 @@ function stateNote(
     parts.push("Nothing is outstanding.");
   } else {
     parts.push(
-      flightCount > 0
+      endedCount > 0
         ? "Earlier flights did not cover the request; the rest is still needed."
         : "No flight has been approved yet.",
     );
@@ -207,10 +208,13 @@ function readRequests(db: DatabaseSync, flights: Flight[]): ResupplyRequest[] {
     "request_id",
   );
   const flightCount = new Map<string, number>();
+  const endedCount = new Map<string, number>();
   for (const f of flights) {
-    if (f.status === "approved" || f.status === "in_flight" || f.status === "overdue") {
-      flightCount.set(f.requestId, (flightCount.get(f.requestId) ?? 0) + 1);
-    }
+    const counts =
+      f.status === "approved" || f.status === "in_flight" || f.status === "overdue"
+        ? flightCount
+        : endedCount;
+    counts.set(f.requestId, (counts.get(f.requestId) ?? 0) + 1);
   }
 
   return rows.map((r): ResupplyRequest => {
@@ -292,6 +296,7 @@ function readRequests(db: DatabaseSync, flights: Flight[]): ResupplyRequest[] {
         status,
         r,
         flightCount.get(id) ?? 0,
+        endedCount.get(id) ?? 0,
         str(firstUnclear?.question) ?? clarificationText,
       ),
     };

@@ -171,7 +171,7 @@ export function RequestDetails({
               {request.unclearItems.map((unclear) => (
                 <li key={unclear.key} className="border-b border-border/60 pb-1.5 last:border-b-0">
                   <span className="font-semibold capitalize">{unclear.name}</span>
-                  <span className="text-muted-foreground"> � </span>
+                  <span className="text-muted-foreground"> · </span>
                   <q>{unclear.quote}</q>
                   <p className="text-[12px] text-warning">{unclear.question}</p>
                 </li>
@@ -188,7 +188,7 @@ export function RequestDetails({
             {request.messages.map((message, index) => (
               <li key={message.id}>
                 <p className="text-[11px] text-muted-foreground">
-                  {index === 0 ? "Original" : "Follow-up"} � {message.id} � {message.channel} �{" "}
+                  {index === 0 ? "Original" : "Follow-up"} · {message.id} · {message.channel} ·{" "}
                   {formatTimeSec(message.receivedAt)}
                 </p>
                 <blockquote className="mt-0.5 rounded-[3px] border border-border bg-background px-2.5 py-2 leading-relaxed">

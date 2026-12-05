@@ -264,9 +264,9 @@ export function IntakeBacklog({ inbox }: { inbox: Snapshot["inbox"] }) {
             {inbox.pending.map((row) => (
               <li key={row.id} className="border-b border-border/60 pb-1">
                 <span className="text-[11px] text-muted-foreground">
-                  #{row.id} � {formatTime(row.receivedAt)}
-                  {row.attempts > 0 ? ` � ${row.attempts} tries` : ""}
-                  {row.error ? ` � ${row.error}` : ""}
+                  #{row.id} · {formatTime(row.receivedAt)}
+                  {row.attempts > 0 ? ` · ${row.attempts} tries` : ""}
+                  {row.error ? ` · ${row.error}` : ""}
                 </span>
                 <p>{row.text}</p>
               </li>

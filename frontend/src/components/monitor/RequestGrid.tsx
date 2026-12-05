@@ -4,18 +4,27 @@ import { cn } from "@/lib/utils";
 import { REQUEST_STATUSES, STATUS_LABEL, attentionFor, statusText } from "@/monitor/derive";
 import type { Flight, MapFrame, ResupplyRequest } from "@/monitor/types";
 
-const CELL = 40;
+// Local kilometre grid around the post, as the store keeps it. Drawn locally, no map tiles.
+const CELL = 60;
+const PAD_LEFT = 28;
+const PAD_TOP = 8;
+const PAD_RIGHT = 8;
+const PAD_BOTTOM = 22;
+// The map never shrinks below the original sketch: 8 km east by 6 km north.
+const MIN_COLS = 8;
+const MIN_ROWS = 6;
 const NO_MAP: MapFrame = { post: { xKm: 0, yKm: 0 }, landmarks: [] };
 
 export interface GridFrame {
   /** West and south edges, whole km on the store's grid. */
   x0: number;
   y0: number;
-  /** Side of the square frame in whole km. */
-  side: number;
+  /** Width and height in whole km. */
+  cols: number;
+  rows: number;
 }
 
-/** A square frame, in whole km, that holds every point with at least 1 km of padding. */
+/** A frame, in whole km, that holds every point with at least 1 km of padding. */
 export function gridFrame(points: { xKm: number; yKm: number }[]): GridFrame {
   const xs = points.map((point) => point.xKm);
   const ys = points.map((point) => point.yKm);
@@ -23,14 +32,21 @@ export function gridFrame(points: { xKm: number; yKm: number }[]): GridFrame {
   const maxX = Math.max(...xs) + 1;
   const minY = Math.min(...ys) - 1;
   const maxY = Math.max(...ys) + 1;
-  const side = Math.max(6, Math.ceil(Math.max(maxX - minX, maxY - minY)));
-  const x0 = Math.floor((minX + maxX) / 2 - side / 2);
-  const y0 = Math.floor((minY + maxY) / 2 - side / 2);
-  // Flooring may cut up to 1 km off the far edge, so grow the side to cover it.
-  return { x0, y0, side: Math.max(side, Math.ceil(maxX - x0), Math.ceil(maxY - y0)) };
+  const cols = Math.max(MIN_COLS, Math.ceil(maxX - minX));
+  const rows = Math.max(MIN_ROWS, Math.ceil(maxY - minY));
+  const x0 = Math.floor((minX + maxX) / 2 - cols / 2);
+  const y0 = Math.floor((minY + maxY) / 2 - rows / 2);
+  // Flooring may cut up to 1 km off the far edge, so grow the frame to cover it.
+  return {
+    x0,
+    y0,
+    cols: Math.max(cols, Math.ceil(maxX - x0)),
+    rows: Math.max(rows, Math.ceil(maxY - y0)),
+  };
 }
 
-const fmt = (value: number) => (value > 0 ? `+${value}` : String(value));
+const pad2 = (value: number): string =>
+  value < 0 ? `-${pad2(-value)}` : String(value).padStart(2, "0");
 
 export function RequestGrid({
   requests,
@@ -43,25 +59,26 @@ export function RequestGrid({
   flights: Flight[];
   selectedId: string;
   onSelect: (id: string) => void;
-  /** The post and landmarks; without it the post is (0, 0) and no landmarks are drawn. */
+  /** The post; without it the post is (0, 0). */
   map?: MapFrame;
 }) {
   const located = requests.filter((request) => request.location !== null);
   const points = [
     map.post,
-    ...map.landmarks,
     ...located.flatMap((request) => (request.location ? [request.location] : [])),
     ...flights.flatMap((flight) => (flight.destination ? [flight.destination] : [])),
   ];
-  const { x0, y0, side } = gridFrame(points);
-  const size = side * CELL;
-  const pctX = (xKm: number) => ((xKm - x0) / side) * 100;
-  const pctY = (yKm: number) => ((y0 + side - yKm) / side) * 100;
-  const svgX = (xKm: number) => (xKm - x0) * CELL;
-  const svgY = (yKm: number) => (y0 + side - yKm) * CELL;
-  const step = Math.max(1, Math.ceil(side / 12));
-  const postX = Math.round(map.post.xKm);
-  const postY = Math.round(map.post.yKm);
+  const { x0, y0, cols, rows } = gridFrame(points);
+  const width = PAD_LEFT + cols * CELL + PAD_RIGHT;
+  const height = PAD_TOP + rows * CELL + PAD_BOTTOM;
+  const x = (xKm: number) => PAD_LEFT + (xKm - x0) * CELL;
+  const y = (yKm: number) => PAD_TOP + (y0 + rows - yKm) * CELL;
+  // The map stretches to fill its box, so HTML overlays are placed in percent of the viewBox.
+  const left = (px: number) => `${(px / width) * 100}%`;
+  const top = (px: number) => `${(px / height) * 100}%`;
+  // Schematic stream and track, for orientation only, drawn relative to the post.
+  const sx = (dx: number) => x(map.post.xKm + dx);
+  const sy = (dy: number) => y(map.post.yKm + dy);
 
   const cells = new Map<string, { x: number; y: number; count: number }>();
   for (const request of located) {
@@ -75,117 +92,125 @@ export function RequestGrid({
     cells.set(key, cell);
   }
   const shared = [...cells.values()].filter((cell) => cell.count > 1);
-  const ticks = Array.from({ length: side }, (_, i) => i).filter((i) => i % step === 0);
+  // Requests at the very same spot (one landmark) are fanned out downwards so each stays clickable.
+  const stackIndex = new Map<string, number>();
+  const spots = new Map<string, number>();
+  for (const request of located) {
+    const loc = request.location;
+    if (!loc) continue;
+    const spot = `${loc.xKm}:${loc.yKm}`;
+    const index = spots.get(spot) ?? 0;
+    stackIndex.set(request.id, index);
+    spots.set(spot, index + 1);
+  }
 
   return (
-    <div
-      aria-label="Request map"
-      role="group"
-      className="flex size-full items-center justify-center p-2"
-      style={{ containerType: "size" }}
-    >
-      <div
-        className="relative"
-        style={{ width: "min(100cqw, 100cqh)", height: "min(100cqw, 100cqh)" }}
-      >
+    <div aria-label="Request map" role="group" className="size-full p-2">
+      <div className="relative size-full">
         <svg
-          viewBox={`0 0 ${size} ${size}`}
+          viewBox={`0 0 ${width} ${height}`}
           preserveAspectRatio="none"
           className="absolute inset-0 size-full"
           aria-hidden="true"
         >
-          <rect width={size} height={size} className="fill-background" />
+          <defs>
+            <clipPath id="request-grid-frame">
+              <rect x={x(x0)} y={y(y0 + rows)} width={cols * CELL} height={rows * CELL} />
+            </clipPath>
+          </defs>
+          <rect
+            x={x(x0)}
+            y={y(y0 + rows)}
+            width={cols * CELL}
+            height={rows * CELL}
+            className="fill-background"
+          />
           {shared.map((cell) => (
             <rect
               key={`${cell.x}:${cell.y}`}
-              x={svgX(cell.x)}
-              y={svgY(cell.y + 1)}
+              x={x(cell.x)}
+              y={y(cell.y + 1)}
               width={CELL}
               height={CELL}
               className="fill-secondary"
             />
           ))}
-          {Array.from({ length: side + 1 }, (_, i) => (
-            <g key={i}>
-              <line
-                x1={i * CELL}
-                x2={i * CELL}
-                y1={0}
-                y2={size}
-                className="stroke-grid-line"
-                strokeWidth="1"
-                vectorEffect="non-scaling-stroke"
-              />
-              <line
-                y1={i * CELL}
-                y2={i * CELL}
-                x1={0}
-                x2={size}
-                className="stroke-grid-line"
-                strokeWidth="1"
-                vectorEffect="non-scaling-stroke"
-              />
-            </g>
+          <g clipPath="url(#request-grid-frame)">
+            <path
+              d={`M${sx(6.4)} ${sy(5.5)} C${sx(6.1)} ${sy(4.1)}, ${sx(6.4)} ${sy(3.4)}, ${sx(6)} ${sy(2.95)} S${sx(4.9)} ${sy(1.9)}, ${sx(5)} ${sy(1.1)} S${sx(4.6)} ${sy(0.1)}, ${sx(4.7)} ${sy(-0.5)}`}
+              className="fill-none stroke-info/35"
+              strokeWidth="3"
+              vectorEffect="non-scaling-stroke"
+            />
+            <path
+              d={`M${sx(0)} ${sy(0)} L${sx(1.95)} ${sy(1)} L${sx(3)} ${sy(4)} M${sx(1.95)} ${sy(1)} L${sx(4.85)} ${sy(2.1)} L${sx(6)} ${sy(2.95)}`}
+              className="fill-none stroke-muted-foreground/45"
+              strokeWidth="1.2"
+              strokeDasharray="5 4"
+              vectorEffect="non-scaling-stroke"
+            />
+          </g>
+          {Array.from({ length: cols + 1 }, (_, i) => (
+            <line
+              key={`v${i}`}
+              x1={x(x0 + i)}
+              x2={x(x0 + i)}
+              y1={y(y0 + rows)}
+              y2={y(y0)}
+              className="stroke-grid-line"
+              strokeWidth="1"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          {Array.from({ length: rows + 1 }, (_, i) => (
+            <line
+              key={`h${i}`}
+              y1={y(y0 + i)}
+              y2={y(y0 + i)}
+              x1={x(x0)}
+              x2={x(x0 + cols)}
+              className="stroke-grid-line"
+              strokeWidth="1"
+              vectorEffect="non-scaling-stroke"
+            />
           ))}
         </svg>
 
-        {ticks.map((i) => (
+        {Array.from({ length: cols }, (_, i) => (
           <span
             key={`e${i}`}
             aria-hidden="true"
             className="absolute bottom-0 -translate-x-1/2 text-[11px] text-muted-foreground"
-            style={{ left: `${((i + 0.5) / side) * 100}%` }}
+            style={{ left: left(x(x0 + i + 0.5)) }}
           >
-            {fmt(x0 + i - postX)}
+            {pad2(x0 + i)}
           </span>
         ))}
-        {ticks.map((i) => (
+        {Array.from({ length: rows }, (_, i) => (
           <span
             key={`n${i}`}
             aria-hidden="true"
             className="absolute left-0 -translate-y-1/2 text-[11px] text-muted-foreground"
-            style={{ top: `${((side - i - 0.5) / side) * 100}%` }}
+            style={{ top: top(y(y0 + i + 0.5)) }}
           >
-            {fmt(y0 + i - postY)}
+            {pad2(y0 + i)}
           </span>
         ))}
-        <span
-          aria-hidden="true"
-          className="absolute top-0 right-0 rounded-sm bg-background/85 px-1 text-[10px] text-muted-foreground"
-        >
-          km from post: east, north
-        </span>
         {shared.map((cell) => (
           <span
             key={`c${cell.x}:${cell.y}`}
             aria-hidden="true"
             className="absolute mt-0.5 ml-0.5 flex h-3.5 w-4 items-center justify-center rounded-sm bg-accent text-[10px] font-semibold text-foreground"
-            style={{ left: `${pctX(cell.x)}%`, top: `${pctY(cell.y + 1)}%` }}
+            style={{ left: left(x(cell.x)), top: top(y(cell.y + 1)) }}
           >
             {cell.count}
-          </span>
-        ))}
-        {map.landmarks.map((landmark) => (
-          <span
-            key={landmark.name}
-            aria-hidden="true"
-            title={landmark.note ?? landmark.name}
-            data-testid="landmark"
-            className="absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 text-[10px] text-muted-foreground"
-            style={{ left: `${pctX(landmark.xKm)}%`, top: `${pctY(landmark.yKm)}%` }}
-          >
-            <span className="size-1.5 rotate-45 bg-muted-foreground" />
-            {landmark.name}
           </span>
         ))}
         <span
           aria-hidden="true"
           data-testid="post"
           className="absolute flex -translate-y-1/2 items-center gap-1.5 text-[10px] text-muted-foreground"
-          style={{
-            left: `calc(${pctX(map.post.xKm)}% - 5px)`,
-            top: `${pctY(map.post.yKm)}%`,
-          }}
+          style={{ left: `calc(${left(x(map.post.xKm))} - 5px)`, top: top(y(map.post.yKm)) }}
         >
           <span className="size-2.5 border border-muted-foreground bg-card" />
           Depot
@@ -204,8 +229,10 @@ export function RequestGrid({
               aria-label={`${request.id} ${request.sender}, ${statusText(request, attention)}, ${loc.label}`}
               onClick={() => onSelect(request.id)}
               style={{
-                left: `${pctX(loc.xKm)}%`,
-                top: `${pctY(loc.yKm)}%`,
+                left: left(x(loc.xKm)),
+                top: stackIndex.get(request.id)
+                  ? `calc(${top(y(loc.yKm))} + ${(stackIndex.get(request.id) ?? 0) * 28}px)`
+                  : top(y(loc.yKm)),
               }}
               className={cn(
                 "group absolute flex size-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full",
@@ -243,6 +270,9 @@ export function MapLegend() {
       ))}
       <LegendItem label="Lost / overdue">
         <span className="size-2 rounded-full bg-destructive" />
+      </LegendItem>
+      <LegendItem label="Returned">
+        <span className="size-2 rounded-full bg-warning" />
       </LegendItem>
       <LegendItem label="Selected">
         <span className="size-3 rounded-full ring-2 ring-primary ring-inset" />
