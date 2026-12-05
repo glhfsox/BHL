@@ -1,6 +1,7 @@
 """Merge a repeat into the sender's open request (I3): a repeat never inflates demand. Pure functions, no store access.
 
-Which request a message joins is `storage.find_target`'s job. Here, per item of the new message:
+Which request a message joins is `storage.find_target`'s job. Items already flown to the sender within the window
+are dropped first, unless asked with `add` (`drop_flown`). Then, per item of the new message:
 - `set` replaces the quantity, `add` adds to it, a new sku is added;
 - a quantity for an item we asked about ("How many water?") moves it out of `unclear_items`;
 - a vague mention of an item that already has a quantity keeps it; with `add` ("some more water") it asks
@@ -65,6 +66,16 @@ def mark_repeat(new: dict, repeat_of: str, minutes: int) -> dict:
     note = f"Possible repeat of {repeat_of} ({minutes} min ago). Confirm?"
     clarification = " ".join(q for q in (note, new.get("clarification")) if q)
     return {**new, "status": "needs_clarification", "clarification": clarification}
+
+
+def drop_flown(new: dict, flown: set[str], modes: dict[str, str]) -> dict:
+    """The new message without the items already flying or flown to this sender within the window: after a split
+    (R-12 flown, R-12.1 waits for the water) a repeat of the whole message must not order the flown part again.
+    An `add` ("2 more tourniquets") asks for more on purpose and stays."""
+    def keep(i):
+        return i["sku"] not in flown or modes.get(i["sku"]) == "add"
+    return {**new, "items": [i for i in new.get("items", []) if keep(i)],
+            "unclear_items": [u for u in new.get("unclear_items", []) if keep(u)]}
 
 
 def sticky(request: dict) -> list[str]:

@@ -164,3 +164,46 @@ def test_repeat_after_a_flight_is_a_new_request_to_confirm(db):
     assert row["status"] == "needs_clarification"
     assert row["clarification"] == "Possible repeat of R-1 (5 min ago). Confirm?"
     assert requests(db)["R-1"] == {"tourniquet": 6}
+
+
+WATER = ("water", None, "set", "some water", None)
+
+
+def split(db):
+    """16:00 Birch-2 asks for tourniquets and some water; the operator sends the tourniquets, the water waits in R-1.1."""
+    run(db, message(db, "this is Birch-2, need six tourniquets and some water, grid 4 6", "2026-12-05T16:00:00Z",
+                    items=[SIX, WATER], grid=(4, 6)))
+    store.split_and_approve(db, "R-1", "D-1", "spool-10km", {"tourniquet": 6})
+
+
+def test_repeat_after_a_split_does_not_order_the_flown_items_again(db):
+    split(db)
+    run(db, message(db, "this is Birch-2, need six tourniquets and some water", "2026-12-05T16:04:00Z",
+                    items=[SIX, WATER]))
+    assert requests(db) == {"R-1": {"tourniquet": 6}, "R-1.1": {}}
+    assert [u["sku"] for u in storage.load_request(db, "R-1.1")["unclear_items"]] == ["water_l"]
+
+
+def test_more_after_a_split_is_added(db):
+    split(db)
+    run(db, message(db, "this is Birch-2, 2 more tourniquets", "2026-12-05T16:04:00Z",
+                    items=[("tourniquets", 2, "add", "2 more tourniquets", "more")]))
+    assert requests(db)["R-1.1"] == {"tourniquet": 2}
+
+
+def test_request_waiting_for_the_operator_does_not_trap_later_messages(db):
+    run(db, message(db, "this is Birch-2, need six tourniquets and 2 bandaj, grid 4 6", "2026-12-05T16:00:00Z",
+                    items=[SIX, ("bandaj", 2, "set", "2 bandaj", None)], grid=(4, 6)))
+    assert "What is 'bandaj'?" in db.execute("SELECT clarification FROM requests").fetchone()[0]
+    run(db, message(db, FIRST, "2026-12-05T19:00:00Z", items=[SIX], grid=(4, 6)))
+    assert list(requests(db)) == ["R-1", "R-2"]
+    assert db.execute("SELECT status FROM requests WHERE id = 'R-2'").fetchone()[0] == "open"
+
+
+def test_held_request_still_merges_and_stays_held(db):
+    run(db, message(db, FIRST, "2026-12-05T16:00:00Z", items=[SIX], grid=(4, 6)))
+    store.hold_request(db, "R-1", "operator")
+    run(db, message(db, "this is Birch-2, make it 4 tourniquets", "2026-12-05T16:03:00Z",
+                    items=[("tourniquets", 4, "set", "4 tourniquets", None)]))
+    assert requests(db) == {"R-1": {"tourniquet": 4}}
+    assert db.execute("SELECT held_at FROM requests").fetchone()[0] is not None
