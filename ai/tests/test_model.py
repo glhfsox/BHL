@@ -45,7 +45,7 @@ def test_check_then_propose(db) -> None:
     fake = Fake(reply(call("check", first)), reply(call("propose", final)))
     assert compose(db, fake) == final
     sent = fake.requests[0]
-    assert sent["think"] is False and sent["options"] == {"num_ctx": 40960, "temperature": 0}
+    assert sent["think"] is False and sent["options"] == {"num_ctx": 6144, "temperature": 0}
     assert [t["function"]["name"] for t in sent["tools"]] == ["check", "propose"]
     assert sent["messages"][1]["content"].startswith("The store as it is now.")
     answer = fake.requests[1]["messages"][-1]
@@ -103,7 +103,7 @@ def test_no_proposal_is_the_models_mistake(db, replies: list, message: str) -> N
     [
         (ConnectionError("Failed to connect to Ollama"), "Failed to connect to Ollama"),
         (ResponseError("model 'qwen3:8b' not found", 404), "not found"),
-        (reply(call("propose", proposal(tourniquet=2)), tokens=40960), "does not fit the model's window"),
+        (reply(call("propose", proposal(tourniquet=2)), tokens=model.NUM_CTX - model.ROOM), "does not fit the model's window"),
     ],
 )
 def test_a_model_that_cannot_be_asked_is_model_down(db, answer, message: str) -> None:
