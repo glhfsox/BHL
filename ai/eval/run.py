@@ -40,7 +40,7 @@ SITUATIONS = [
     ("far: 10 km spool", [req("R-1", TREE_LINE, tourniquet=2)], ["approve"], None,
      lambda shown: shown[0]["spool_type_id"] == "spool-10km"),
     ("heavy: part of the load", [req("R-1", TOWER, bandage=10, water_l=4)], ["approve"], None,
-     lambda shown: "bandage" in shown[0]["items"]),
+     lambda shown: shown[0]["items"].get("bandage") == 10),  # all 10 bandages (1 kg) fit the 2.5 kg left; water does not
     ("operator's reason", [req("R-1", TOWER, tourniquet=2)], ["other", "approve"],
      lambda shown: f"not {shown[0]['drone_id']}: its camera is broken",
      lambda shown: len(shown) == 2 and shown[1]["drone_id"] != shown[0]["drone_id"]),
