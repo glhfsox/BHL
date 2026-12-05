@@ -6,7 +6,7 @@ on:
     types: [completed]
   pull_request_review:
     types: [submitted]
-  workflow_dispatch:  # deploy.yml, after staging ran the head of an open release PR
+  workflow_dispatch:  # re-run the bot on a PR by hand
     inputs:
       pr:
         description: PR number
@@ -15,7 +15,6 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  actions: write   # dispatch deploy.yml after a merge
   checks: read    # gh pr view --json statusCheckRollup
   statuses: read
 
@@ -48,12 +47,4 @@ jobs:
         run: |
           claude -p "PR #$PR in $GITHUB_REPOSITORY, head SHA $SHA. Decide and act." \
             --agent pr-merger --model sonnet --effort high \
-            --allowedTools "Read,Grep,Glob,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(sleep:*),Bash(gh pr comment $PR --body:*),Bash(gh pr merge $PR --squash --delete-branch --match-head-commit $SHA),Bash(gh pr merge $PR --merge --match-head-commit $SHA),Bash(gh run list:*),Bash(gh api repos/$GITHUB_REPOSITORY/compare/*)"
-      # a merge made with GITHUB_TOKEN triggers no push workflows, so start the deploy explicitly:
-      # a release → prod; a PR into dev → staging only when labelled `stg`
-      - run: |
-          read -r base state stg <<< "$(gh pr view "$PR" --json baseRefName,state,labels \
-            -q '.baseRefName + " " + .state + " " + (any(.labels[]; .name == "stg") | tostring)')"
-          if [ "$state" = MERGED ] && { [ "$base" = main ] || [ "$stg" = true ]; }; then
-            gh workflow run deploy.yml --ref "$base"
-          fi
+            --allowedTools "Read,Grep,Glob,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(sleep:*),Bash(gh pr comment $PR --body:*),Bash(gh pr merge $PR --squash --delete-branch --match-head-commit $SHA),Bash(gh pr merge $PR --merge --match-head-commit $SHA),Bash(gh api repos/$GITHUB_REPOSITORY/compare/*)"

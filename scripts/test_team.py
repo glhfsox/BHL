@@ -64,8 +64,8 @@ real = team.codeowners()
 patterns = [p for p, _ in real]
 for zone in ['ai', 'data', 'backend', 'frontend', 'presentation', 'contracts']:
     assert f"/{zone}/" in patterns, zone
-assert team.owners_of("contracts/ai/x.md", real) == ['@glhfsox']
-assert team.owners_of("contracts/data/x.md", real) == ['@glhfsox', '@spdsslg']
+assert team.owners_of("contracts/ai/x.md", real) == ['@glhfsox', '@oshuptar']
+assert team.owners_of("contracts/data/x.md", real) == ['@glhfsox', '@spdsslg', '@SviatoslavShpylovyi']
 assert team.owners_of("contracts/backend/x.md", real) == ['@SviatoslavShpylovyi', '@oshuptar']
 assert len(team.owners_of("contracts/ports.md", real)) == 4
 
