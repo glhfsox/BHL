@@ -95,7 +95,7 @@ def check(ex: Extraction) -> list[str]:
             errors.append(f"location: offset_km {ex.offset_km:g} is not the distance in {quote!r}")
         if compass(quote) != ex.direction:
             errors.append(f"location: direction {ex.direction} is not the direction in {quote!r}")
-    if ex.offset_km is None and compass(quote) and numbers(quote):
+    if ex.x_km is None and ex.offset_km is None and compass(quote) and numbers(quote):
         errors.append(f"location: {quote!r} gives a distance and a direction; fill offset_km, direction, landmark")
     elif ex.x_km is None and ex.offset_km is None and coordinates_in(quote):
         errors.append(f"location: {quote!r} gives coordinates; fill x_km and y_km")
@@ -148,6 +148,8 @@ def locate(request: dict, ex: Extraction, landmarks: dict[str, tuple[float, floa
            last_place: tuple[float, float] | None, post: tuple[float, float] = (0.0, 0.0)) -> dict:
     """The request with its place: coordinates and source, or a question first in `clarification`."""
     place = resolve(ex, landmarks, last_place, post)
+    if ex.offset_km is None and norm(ex.location or "") in POST:
+        request = {**request, "location_note": None}  # "Base" was the one called, not a place
     if isinstance(place, Place):
         return {**request, "x_km": place.x_km, "y_km": place.y_km, "location_source": place.source}
     clarification = " ".join(q for q in (place, request.get("clarification")) if q)

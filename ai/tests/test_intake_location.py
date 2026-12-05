@@ -25,6 +25,7 @@ def place(quote: str | None, **fields) -> Extraction:
 
 @pytest.mark.parametrize(("quote", "fields", "expected"), [
     ("grid 4.2 6.1", {"x_km": 4.2, "y_km": 6.1}, Place(4.2, 6.1, "message")),
+    ("grid 4.2 6.1, east side", {"x_km": 4.2, "y_km": 6.1}, Place(4.2, 6.1, "message")),
     ("grid -2 3.5", {"x_km": -2, "y_km": 3.5}, Place(-2, 3.5, "message")),
     ("y 6.1 x 4.2", {"x_km": 4.2, "y_km": 6.1}, Place(4.2, 6.1, "message")),
     ("at the water tower", {"landmark": "water tower"}, Place(-2.0, 3.5, "landmark")),
@@ -102,6 +103,11 @@ def test_an_open_request_always_has_a_place(case_id, last):
     request = locate(draft.request, draft.extraction, LANDMARKS, last)
     assert request["status"] == "needs_clarification" or request["x_km"] is not None
     assert (request["status"] == "open") == (request["clarification"] is None)
+
+
+def test_base_is_not_kept_as_the_place_note():
+    request = locate({"location_note": "Base", "clarification": None}, place("Base"), LANDMARKS, None)
+    assert request["location_note"] is None and request["clarification"] == WHERE
 
 
 def test_where_are_you_comes_first_in_the_question():
