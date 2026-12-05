@@ -1,0 +1,48 @@
+# Intake prompt evaluation
+
+How to run: [ai/AGENTS.md](../AGENTS.md) (`eval.run_intake`). Labelled set: [intake_set.json](intake_set.json), 42 hand-written messages in 6 categories (phrasing, mode, noise, names, unknown, clarify).
+
+## T4b — prompting strategy (05-12)
+
+**Setup.** `qwen3:8b`, `think=false`, temperature 0, Ollama 0.40.21 in Docker, **CPU only** (Intel Iris Xe, no CUDA). Code: dev `54ab341` plus this branch. Measured **before** the rebase onto #63 (place fields in the schema); the strategies did not change with it, the exact numbers may.
+
+**Method.** One change at a time from the baseline (schema text in the prompt, code maps names to skus, `add` needs cue words, no examples). Each variant ran on the categories it can affect; then the best combination ran on all 42. Numbers are % of messages with the field right; `all` = every field right. A message still wrong after 2 retries is `failed` and scores 0 on every field. Times include retries.
+
+| variant | n | all | status | sender | location | casualties | skus | quantity | mode | unknown | failed | retries | avg s | max s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| baseline | 42 | 83 | 86 | 86 | 86 | 88 | 86 | 86 | 86 | 86 | 5 | 13 | 28.8 | 103.2 |
+| mode_free | 9 | 78 | 89 | 89 | 89 | 89 | 89 | 89 | 78 | 89 | 1 | 3 | 22.1 | 53.0 |
+| sku_model | 13 | 85 | 85 | 100 | 100 | 100 | 85 | 85 | 85 | 85 | 0 | 2 | 24.0 | 59.1 |
+| sku_both | 13 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 0 | 2 | 32.8 | 122.3 |
+| no_schema | 20 | 85 | 85 | 90 | 90 | 90 | 85 | 85 | 85 | 85 | 2 | 7 | 35.2 | 148.5 |
+| few_shot | 20 | 85 | 85 | 90 | 90 | 90 | 85 | 85 | 85 | 85 | 2 | 4 | 22.6 | 78.6 |
+| **sku_both+no_schema+few_shot** | 42 | **90** | 90 | 90 | 90 | 90 | 90 | 90 | 90 | 90 | 4 | 9 | **22.1** | 80.9 |
+
+Fully right per category:
+
+| variant | phrasing | mode | noise | names | unknown | clarify |
+|---|---|---|---|---|---|---|
+| baseline | 6/8 | 8/9 | 6/8 | 6/8 | 5/5 | 4/4 |
+| mode_free | – | 7/9 | – | – | – | – |
+| sku_model | – | – | – | 6/8 | 5/5 | – |
+| sku_both | – | – | – | 8/8 | 5/5 | – |
+| no_schema | 3/4 | 4/4 | 3/4 | 3/4 | 2/2 | 2/2 |
+| few_shot | 3/4 | 4/4 | 4/4 | 2/4 | 2/2 | 2/2 |
+| **final** | 6/8 | 9/9 | 7/8 | 7/8 | 5/5 | 4/4 |
+
+On the same 20 core messages the baseline got 16/20 (30 s average); `no_schema` and `few_shot` 17/20.
+
+## Findings
+
+- **Cue rule for `add` stays.** The model quotes free phrases as the cue ("that wasn't enough", "in addition to what we asked"), so natural phrasings pass. With `mode_free` it turned a repeat ("again, need 6 tourniquets, the last drone never came") into `add`, which would double the demand.
+- **sku: code first, then the model's pick if the name is close (`sku_both`).** The model alone missed slang and typos ("cats", "turnikets") that the alias list and fuzzy match catch; code alone missed "bandaj" (difflib 0.77 < 0.8). `sku_both` got 13/13 and forced no unknown item (tents, splint, radio batteries, NVGs, stretcher) onto the catalog.
+- **No schema text in the prompt.** Ollama `format` alone shapes the reply; accuracy did not drop and the prompt is shorter (the schema is ~1,800 characters of JSON; token count not measured).
+- **Two worked examples** cut retries (4 vs 7 on the core set) and time.
+- **Most misses were good extractions the validator rejected**, not model errors: quotes with reordered words ("water, 4 litres" quoted as "4 litres of water"), a cut word mended ("...ourniquets"), "birch 2" vs "Birch-2", the "5.56" in "8 magazines of 5.56", and, with the model picking skus, a tidied name ("tq" → "tourniquets"). Validation was relaxed for all of these in the same PR (`intake/validate.py`), **after** the final run above. Replaying the saved replies through the relaxed checks (not a new model run): 3 of the final run's 4 misses pass on the first reply (p2, n6, s1), so about 41/42; the one left (p7) is a model error, sender "Base", which #63's prompt rule targets. None of the 503 quotes accepted before is rejected now. The quote words must still sit next to each other in the message, so a number cannot move to another item ("2 tourniquets and 6 bandages" never gives "6 tourniquets").
+- **Speed.** ~20 s per message on this laptop's CPU, far from the T9 target (≤ 5 s). The first message after a prompt change is slow (the prompt is processed from scratch); later ones reuse it (llama.cpp prompt cache, unverified).
+
+**Not yet run on the model:** the prompt after the rebase onto #63 (place fields, examples with them) and the relaxed validation. Only `check.sh` and the replay above cover them; T9 measures again.
+
+**Chosen:** `intake/prompt.py` `DEFAULT = Variant(sku="both", schema_in_prompt=False, few_shot=2)`, mode rule `cue`.
+
+**Not covered:** units ("bottles", "25 rounds"), Ukrainian, several items with numbers in one quote ("2 boxes of 5.56 ammo"). The set is small (9 mode messages); T9 adds the labelled set from data/generator.

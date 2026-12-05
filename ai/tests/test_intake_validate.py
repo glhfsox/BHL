@@ -7,7 +7,7 @@ import pytest
 
 from intake.aliases_stub import ALIASES
 from intake.extract import Extraction
-from intake.validate import Draft, Failed, quote_number, resolve_sku, validate
+from intake.validate import Draft, Failed, quote_in_message, quote_number, resolve_sku, validate
 
 FIXTURES = {c["id"]: c for c in json.loads((Path(__file__).parent / "fixtures" / "intake_messages.json").read_text())}
 CLEAR = FIXTURES["clear"]
@@ -36,6 +36,56 @@ def test_quote_with_two_numbers_is_an_error():
         quote_number("2 tourniquets and 3 bandages")
 
 
+
+def test_numbers_inside_an_alias_are_not_counted():
+    assert quote_number("8 magazines of 5.56", ("5.56",)) == 8
+    with pytest.raises(ValueError):
+        quote_number("8 magazines of 5.56")
+
+
+@pytest.mark.parametrize(("quote", "message", "ok"), [
+    ("4 litres of water", "Need water, 4 litres, and tourniquets", True),  # words reordered, filler "of" added
+    ("six tourniquets", "tourniquets, six of them", True),
+    ("six tourniquets", "Birch-2 ... six ...ourniquets ... over", True),  # a word the radio cut, mended
+    ("seven tourniquets", "six tourniquets", False),
+    ("some water", "4 litres of water", False),
+    ("a tourniquet", "send tourniquets", False),  # "a" states a number: it must be in the message
+    ("6 tq", "send 6 tqs", False),  # short words must match exactly
+    ("6 tourniquets", "need 2 tourniquets and 6 bandages", False),  # the number of another item
+    ("8 litres of water", "change the water to 8 litres", True),
+    ("five boxes of ammo", "I need, uh, four, no, five boxes of ammo", True),
+    ("...", "anything", False),
+])
+def test_quote_words_in_the_message(quote, message, ok):
+    assert quote_in_message(quote, message) is ok
+
+
+def test_quote_word_may_be_another_alias_of_the_same_item():
+    assert quote_in_message("4 tourniquets", "need 4 tq", ALIASES)
+    assert not quote_in_message("4 bandages", "need 4 tq", ALIASES)
+
+
+@pytest.mark.parametrize(("name", "quote", "kept"), [
+    ("tourniquets", "6 tq", "tq"),  # the model expanded the slang word
+    ("ammo_556_box", "10 boxes of ammo", "boxes of ammo"),  # the model wrote the sku as the name
+])
+def test_tidied_name_is_replaced_by_the_quote_words(name, quote, kept):
+    aliases = ALIASES | {"boxes of ammo": "ammo_556_box"}
+    data = {**CLEAR["expected"], "location": None, "location_quote": None, 
+            "x_km": None, "y_km": None, "landmark": None, "offset_km": None, "direction": None,
+            "items": [{"name": name, "quantity": int(quote.split()[0]), "mode": "set", "quote": quote,
+                       "mode_quote": None}]}
+    result = validate(f"this is Birch-2, need {quote}", Extraction.model_validate(data | {"casualties": None}), aliases)
+    assert isinstance(result, Draft), result
+    assert result.request["items"][0]["sku"] == aliases[kept]
+
+
+def test_tidied_name_of_another_item_is_still_rejected():
+    data = {**CLEAR["expected"], "items": [
+        {"name": "bandages", "quantity": 6, "mode": "set", "quote": "six tourniquets", "mode_quote": None}]}
+    result = validate(CLEAR["text"], Extraction.model_validate(data), ALIASES)
+    assert isinstance(result, Failed) and "name is not in its quote" in result.errors[0]
+
 @pytest.mark.parametrize(("name", "sku"), [
     ("Tourniquets", "tourniquet"), ("tq", "tourniquet"), ("bandages", "bandage"), ("turnikets", "tourniquet"),
     ("watter", "water_l"), ("litres  of water", "water_l"),
@@ -63,6 +113,15 @@ def test_clear_message_is_an_open_request():
 
 def test_quotes_match_ignoring_case_and_spaces():
     assert isinstance(run(CLEAR, sender_quote="This  is BIRCH-2"), Draft)
+
+
+def test_callsign_matches_without_hyphen():
+    text = "birch 2 here at tree line need 6 tourniquets"
+    data = {"sender": "Birch-2", "sender_quote": "birch 2 here", "location": "tree line", "location_quote": "tree line",
+            "x_km": None, "y_km": None, "landmark": None, "offset_km": None, "direction": None, 
+            "casualties": None, "casualties_quote": None,
+            "items": [{"name": "tourniquets", "quantity": 6, "mode": "set", "quote": "6 tourniquets", "mode_quote": None}]}
+    assert isinstance(validate(text, Extraction.model_validate(data), ALIASES), Draft)
 
 
 @pytest.mark.parametrize(("changes", "error"), [

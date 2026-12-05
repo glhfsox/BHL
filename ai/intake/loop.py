@@ -34,10 +34,11 @@ def tick(db: sqlite3.Connection, chat: Chat = ollama_chat, max_tries: int = 5, s
     if not rows:
         return 0
     aliases, landmarks, post = storage.load_aliases(db), storage.load_landmarks(db), storage.post_place(db)
+    catalog = storage.load_catalog(db)
     finished = 0
     for row in rows:
         try:
-            result = process(row["text"], aliases, chat)
+            result = process(row["text"], aliases, chat, catalog=catalog)
             if isinstance(result, Failed):
                 storage.mark_failed(db, row["id"], "; ".join(result.errors))
                 log.warning("inbox %s failed: %s", row["id"], result.errors)

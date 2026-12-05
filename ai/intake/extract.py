@@ -2,7 +2,8 @@
 
 The schema shapes the reply (Ollama `format`); it does not prove the content. Checking quotes, numbers and
 skus against the message is the validation step's job.
-Manual run against the real model: `uv run python -m intake.extract "<message>"` from ai/.
+Manual run against the real model: `uv run python -m intake.extract "<message>"` from ai/. It has no catalog, so it
+runs the default prompt with code mapping names to skus; `eval.run_intake` runs the full default with the catalog.
 """
 
 import os
@@ -46,7 +47,19 @@ class Extraction(BaseModel):
     items: list[Item]
 
 
+class SkuItem(Item):
+    sku: str | None = None  # the catalog sku the model picked, null if no catalog item fits; a reply without it parses
+
+
+class SkuExtraction(Extraction):
+    """The reply shape when the model also picks the sku (prompt variant `sku` = model or both)."""
+
+    items: list[SkuItem]
+
+
 SCHEMA = Extraction.model_json_schema()
+SKU_SCHEMA = SkuExtraction.model_json_schema()
+SKU_SCHEMA["$defs"]["SkuItem"]["required"].append("sku")  # Ollama must always write it
 
 
 class ExtractionError(Exception):
@@ -67,19 +80,28 @@ def ollama_chat(messages: list[dict], schema: dict) -> str:
     return response.message.content
 
 
-def extract(text: str, chat: Chat = ollama_chat) -> Extraction:
-    return parse(chat(prompt.messages(text, SCHEMA), SCHEMA))
+def shape(variant: prompt.Variant) -> tuple[type[Extraction], dict]:
+    """The reply model and its JSON schema: with a `sku` per item when the model picks it."""
+    return (Extraction, SCHEMA) if variant.sku == "code" else (SkuExtraction, SKU_SCHEMA)
 
 
-def parse(reply: str) -> Extraction:
+def extract(text: str, chat: Chat = ollama_chat, variant: prompt.Variant = prompt.DEFAULT,
+            catalog: dict[str, str] | None = None) -> Extraction:
+    model, schema = shape(variant)
+    return parse(chat(prompt.messages(text, schema, variant, catalog), schema), model)
+
+
+def parse(reply: str, model: type[Extraction] = Extraction) -> Extraction:
     try:
-        return Extraction.model_validate_json(reply)
+        return model.model_validate_json(reply)
     except ValidationError as err:
         raise ExtractionError(str(err)) from err
 
 
 if __name__ == "__main__":
     start = time.monotonic()
-    result = extract(" ".join(sys.argv[1:]))
+    from dataclasses import replace
+
+    result = extract(" ".join(sys.argv[1:]), variant=replace(prompt.DEFAULT, sku="code"))
     print(result.model_dump_json(indent=2))
     print(f"seconds: {time.monotonic() - start:.1f}", file=sys.stderr)
