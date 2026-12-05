@@ -1,8 +1,8 @@
-"""A real store (data/store) in a temp file for the tests, with the knowledge-base stub of kb_stub.sql."""
+"""A real store (data/store) in a temp file for the tests, with the knowledge base of data/kb through its loader."""
 
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
+import load_kb
 import store
 
 NOW = datetime.now(UTC)
@@ -14,8 +14,8 @@ def ago(minutes: float) -> str:
 
 
 def new_db(path):
+    load_kb.load(path)  # the KB tables come first: the store's tables point to them
     db = store.connect(path)
-    db.executescript(Path(__file__).with_name("kb_stub.sql").read_text())
     store.init_db(db)
     fleet = [{"drone_id": d, "type_id": "fpv-fiber-10"} for d in ("D-1", "D-2", "D-3")]
     store.seed(db, {"fleet": fleet, "spools": {"spool-10km": 5}, "stock": {"tourniquet": 40, "water_l": 10}})

@@ -167,7 +167,7 @@ def test_repeating_what_the_store_refused_fails_the_round_instead_of_looping(db)
     operator = Operator(take_the_drone(db))
     round = play(db, operator, *[proposal(tourniquet=2)] * 5)
     assert round.state is State.FAILED and len(operator.asked) == 1
-    assert operator.said[-1].startswith("No usable proposal, twice in a row")
+    assert operator.said[-1].startswith("No usable proposal: ")
 
 
 @pytest.mark.parametrize(
@@ -278,3 +278,18 @@ def test_release_and_drone_undo_the_buttons(db) -> None:
     assert dispatch.release(db, "R-1") == "R-1 is back in the queue."
     assert dispatch.drone(db, "D-2 ready") == "D-2 is now ready."
     assert not state.request(db, "R-1")["held"] and len(state.drones(db)) == 3
+
+
+def test_a_model_that_cannot_be_asked_ends_the_round_as_failed(db) -> None:
+    from agent.numbers import ModelDown
+
+    request(db, "R-1", tourniquet=2)
+
+    async def down(db, round):
+        raise ModelDown("Failed to connect to Ollama")
+
+    operator = Operator()
+    round = asyncio.run(dispatch.next_round(db, down, operator.ask, operator.say))
+    assert round.state is State.FAILED and operator.asked == []
+    assert operator.said == ["No usable proposal: the model did not answer: Failed to connect to Ollama"]
+    assert [(kind, p.get("state")) for kind, p in events(db, *ROUND)][-1] == ("round_ended", "failed")

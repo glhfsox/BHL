@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from agent.model import NUM_CTX
 from intake import extract as ex
 
 FIXTURES = json.loads((Path(__file__).parent / "fixtures" / "intake_messages.json").read_text())
@@ -66,4 +67,4 @@ def test_ollama_chat_sends_schema_temperature_and_model(monkeypatch):
     assert seen["model"] == "test-model"
     assert seen["format"] == ex.SCHEMA
     assert seen["think"] is False
-    assert seen["options"] == {"temperature": 0}
+    assert seen["options"] == {"temperature": 0, "num_ctx": NUM_CTX}  # another window reloads the shared model

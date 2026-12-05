@@ -8,7 +8,7 @@ from pathlib import Path
 
 from acp import PROTOCOL_VERSION, spawn_agent_process
 from acp.interfaces import Client
-from acp.schema import AllowedOutcome, RequestPermissionResponse, TextContentBlock
+from acp.schema import AllowedOutcome, DeniedOutcome, RequestPermissionResponse, TextContentBlock
 from storekit import new_db, proposal, request
 
 AI_DIR = Path(__file__).resolve().parents[1]
@@ -27,13 +27,17 @@ class Operator(Client):
 
     async def request_permission(self, session_id, tool_call, options, **kwargs) -> RequestPermissionResponse:
         self.asked.append([option.option_id for option in options])
-        return RequestPermissionResponse(outcome=AllowedOutcome(option_id=self.choices.pop(0), outcome="selected"))
+        choice = self.choices.pop(0)  # None: the operator closed the dialog
+        if choice is None:
+            return RequestPermissionResponse(outcome=DeniedOutcome(outcome="cancelled"))
+        return RequestPermissionResponse(outcome=AllowedOutcome(option_id=choice, outcome="selected"))
 
 
 def talk(operator: Operator, db_path: Path, *prompts: str, proposals: list | None = None) -> list[str]:
     script = db_path.with_name("proposals.json")
     script.write_text(json.dumps(proposals or []))
     env = {**os.environ, "PYTHONPATH": str(AI_DIR.parent / "data" / "store"), "BHL_DB_PATH": str(db_path)}
+    env["OLLAMA_HOST"] = "http://127.0.0.1:9"  # nothing listens there: tests never reach a real model
     if proposals is not None:
         env["DISPATCH_SCRIPT"] = str(script)
 
@@ -75,10 +79,11 @@ def test_the_reason_arrives_in_the_next_turn(tmp_path) -> None:
     assert operator.said[5] == "Refused by the store: not_held: R-1."
 
 
-def test_plain_text_gets_the_command_list_and_next_needs_a_source(tmp_path) -> None:
+def test_plain_text_gets_the_command_list_and_next_without_ollama_says_so(tmp_path) -> None:
     operator = Operator()
     talk(operator, ready(tmp_path), "hello", "/next", "/drone D-1")
-    assert operator.said[0].startswith("Commands:\n/next") and "DISPATCH_SCRIPT" in operator.said[1]
+    assert operator.said[0].startswith("Commands:\n/next")
+    assert operator.said[1].startswith("No usable proposal: the model did not answer: Failed to connect to Ollama")
     assert operator.said[2].startswith("Usage: /drone")
 
 

@@ -53,7 +53,7 @@ def ollama_chat(messages: list[dict], schema: dict) -> str:
         messages=messages,
         format=schema,
         think=False,
-        options={"temperature": 0},
+        options={"temperature": 0, "num_ctx": 40960},  # as agent/model.NUM_CTX: another window reloads the shared model
     )
     return response.message.content
 

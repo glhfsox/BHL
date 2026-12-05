@@ -21,25 +21,25 @@ Local agents. Owners: glhfsox (dispatch agent, operator flow), oshuptar (intake 
 | `/drone D-3 ready\|maintenance [reason]` | brings a drone back or takes it out |
 | `/cancel` | drops the round that waits for a reason |
 
-Events the agent writes: [contracts/ai/events.md](../contracts/ai/events.md). Code: `agent/dispatch.py` (the round and the commands, no ACP), `agent/card.py` (card text), `agent/state.py` (reads), `agent/numbers.py` (score and flight checks, pure), `agent/round.py` (state machine).
+Events the agent writes: [contracts/ai/events.md](../contracts/ai/events.md). Code: `agent/dispatch.py` (the round and the commands, no ACP), `agent/card.py` (card text), `agent/state.py` (reads), `agent/numbers.py` (score and flight checks, pure), `agent/round.py` (state machine), `agent/prompt.py` (what the model reads: rules, snapshot, check text), `agent/model.py` (the Ollama tool loop).
 
-Until the model is wired, proposals come from a file: `DISPATCH_SCRIPT` is the path to a JSON list of `{"request_id", "drone_id", "spool_type_id", "items": {sku: quantity}}`; each `/next` reads it again and takes them in order. Without it `/next` says there is no source.
+`/next` asks the model: Ollama at `OLLAMA_HOST`, model `OLLAMA_MODEL` (default `qwen3:8b`), window 40960 tokens, thinking off. Each attempt is a new conversation with a fresh snapshot; the model may call `check` and must end with `propose`. Without Ollama the round ends with "the model did not answer". For tests, `DISPATCH_SCRIPT` (a JSON list of `{"request_id", "drone_id", "spool_type_id", "items": {sku: quantity}}`) replaces the model; each `/next` reads it again and takes them in order.
 
-## Try it by hand (no KB loader yet: the tests' stub stands in)
+Live model check, by hand (needs Ollama, not in `check.sh`): `uv run python -m eval.run` plays four situations on fresh databases through the real round, prints PASS/FAIL with seconds, and unloads the model at the end.
+
+## Try it by hand
 
 ```bash
-cd data/store                                      # from the repo root; DB = data/var/bhl.db unless BHL_DB_PATH is set
-mkdir -p ../var && sqlite3 ../var/bhl.db < ../../ai/tests/kb_stub.sql
+python3 data/kb/load_kb.py                         # from the repo root; DB = data/var/bhl.db unless BHL_DB_PATH is set
+                                                   # it refuses a file built from the old ai/tests/kb_stub.sql: delete that file first
+cd data/store
 python3 -m store init --seed seed/demo.json        # drones D-1..D-4, spools, stock
 python3 - <<'PY'
 import store
 store.save_request(store.connect(), {"id": "R-1", "status": "open", "sender": "Birch-2", "x_km": 4.2, "y_km": 6.1,
     "casualties": 2, "items": [{"sku": "tourniquet", "requested": 6, "quote": "six tourniquets"}]})
 PY
-echo '[{"request_id": "R-1", "drone_id": "D-1", "spool_type_id": "spool-10km", "items": {"tourniquet": 6}},
-       {"request_id": "R-1", "drone_id": "D-2", "spool_type_id": "spool-10km", "items": {"tourniquet": 6}},
-       {"request_id": "R-1", "drone_id": "D-3", "spool_type_id": "spool-10km", "items": {"tourniquet": 6}}]' > ../var/proposals.json
 (cd ../simulator && python3 -m sim sqlite --speed 600 --echo)   # optional, second terminal: flies approved flights
 ```
 
-Then add `"DISPATCH_SCRIPT": "<repo>/data/var/proposals.json"` to the `env` of `~/.jetbrains/acp.json`, restart the agent session and type `/next`.
+Then start Ollama with the model, restart the agent session and type `/next`.

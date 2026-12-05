@@ -24,7 +24,7 @@ from acp.schema import (
     ToolCallUpdate,
 )
 
-from . import dispatch
+from . import dispatch, model
 from .numbers import KBError
 from .round import State
 
@@ -136,13 +136,10 @@ class DispatchAgent(Agent):
                     raise
                 return self._after(session_id, round, compose)
         elif command == "/next":
-            if not (path := os.environ.get("DISPATCH_SCRIPT")):
-                # shortcut: until the model is wired, proposals come from a JSON file (ai/AGENTS.md)
-                await say("No source of proposals: set DISPATCH_SCRIPT to a JSON file with a list of proposals.")
-            else:
-                compose = dispatch.scripted(path)
-                round = await dispatch.next_round(db, compose, ask, say)
-                return self._after(session_id, round, compose)
+            path = os.environ.get("DISPATCH_SCRIPT")  # a JSON file of proposals instead of the model, for tests
+            compose = dispatch.scripted(path) if path else model.composer()
+            round = await dispatch.next_round(db, compose, ask, say)
+            return self._after(session_id, round, compose)
         elif command == "/outcome":
             await say(dispatch.outcome(db, arg))
         elif command == "/release":

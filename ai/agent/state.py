@@ -4,6 +4,7 @@ Plain SQL on the shared SQLite file (contracts/data/store.md, knowledge-base.md)
 `db` is a connection from store.connect(): rows are sqlite3.Row.
 """
 
+import json
 from datetime import UTC, datetime, timedelta
 
 from .numbers import KBError, Unusable, distance, flight_checks, rule, score
@@ -29,7 +30,7 @@ _REQUEST = """SELECT r.id, r.sender, r.x_km, r.y_km, r.location_note, r.casualti
 def _row(db, r, params: dict, now: datetime) -> dict:
     items = db.execute(
         """SELECT n.sku, i.name, i.unit, i.unit_weight_kg, n.requested, n.delivered, n.in_flight,
-                  n.planned_need AS still_needed, l.id, l.points, l.kb_ref
+                  n.planned_need AS still_needed, l.id, l.id AS urgency, l.points, l.kb_ref
            FROM v_item_needs n JOIN items i ON i.sku = n.sku JOIN urgency_levels l ON l.id = i.urgency_level
            WHERE n.request_id = ? ORDER BY n.sku""",
         (r["id"],),
@@ -40,7 +41,7 @@ def _row(db, r, params: dict, now: datetime) -> dict:
     waiting = int((now - received).total_seconds() // 60)
     # The level is that of what is still to send: tourniquets already in the air do not keep water on top.
     levels = [i for i in items if i["still_needed"]]
-    shown = ("sku", "name", "unit", "unit_weight_kg", "requested", "delivered", "in_flight", "still_needed")
+    shown = ("sku", "name", "urgency", "points", "unit", "unit_weight_kg", "requested", "delivered", "in_flight", "still_needed")
     return {
         "request_id": r["id"],
         "sender": r["sender"],
@@ -87,6 +88,27 @@ def request(db, request_id: str, now: datetime | None = None) -> dict:
     """One request as queue() shows it, also when it is not in the queue (held, skipped, nothing left to send)."""
     now = (now or datetime.now(UTC)).astimezone(UTC)
     return _row(db, _one(db, _REQUEST + " WHERE r.id = ?", request_id, "request"), _params(db), now)
+
+
+def history(db, request_ids: list[str], last: int = 3) -> dict[str, list[dict]]:
+    """What the operator wrote when rejecting proposals for these requests ("Other reason…"), newest first.
+
+    Rejections without words are left out: a skip expires, a hold ends with /release, a drone comes back with /drone.
+    """
+    found = {rid: [] for rid in request_ids}
+    rows = db.execute(
+        f"SELECT request_id, at, payload FROM events WHERE type = 'proposal_rejected'"
+        f" AND request_id IN ({','.join('?' * len(request_ids))}) ORDER BY id DESC",
+        request_ids,
+    )
+    for row in rows:
+        payload = json.loads(row["payload"])
+        if payload.get("reason_text") and len(found[row["request_id"]]) < last:
+            proposal = payload["proposal"]
+            found[row["request_id"]].append(
+                {"at": row["at"], "text": payload["reason_text"], "drone_id": proposal["drone_id"], "items": proposal["items"]}
+            )
+    return found
 
 
 def drones(db) -> list[dict]:
