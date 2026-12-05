@@ -66,4 +66,4 @@ def test_ollama_chat_sends_schema_temperature_and_model(monkeypatch):
     assert seen["model"] == "test-model"
     assert seen["format"] == ex.SCHEMA
     assert seen["think"] is False
-    assert seen["options"] == {"temperature": 0}
+    assert seen["options"] == {"temperature": 0, "num_ctx": 40960}
