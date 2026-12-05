@@ -6,7 +6,7 @@ One file for the whole team: what we build, what the task demands, how the syste
 
 An offline agent for a command post. It decides which resupply request to serve first when requests arrive faster than drones can fly.
 
-Units ask for supplies over the radio. A local language model turns each message into a structured request. Plain code scores urgency and checks what a fiber-optic drone can really carry and reach. The agent proposes one delivery with its reasons, a human approves it in the IDE, and the flight result updates the state. Every step is logged.
+Units ask for supplies over the radio. A local language model turns each message into a structured request. Tools written in plain code score urgency and check what a fiber-optic drone can really carry and reach. The model reads the state through these tools and composes one delivery with its reasons, a human approves or rejects it in the IDE, and the flight result updates the state. Every step is logged.
 
 Fiber drones cannot be jammed, but each flight uses up a spool of fixed length, and a longer spool is heavier. That is the physical budget every proposal must respect.
 
@@ -14,9 +14,9 @@ Fiber drones cannot be jammed, but each flight uses up a spool of fixed length, 
 
 1. **Heard:** a text message arrives in the inbox (voice comes later).
 2. **Understood:** the model turns it into a request. If it cannot, it asks and does not guess.
-3. **Rated:** code sets the urgency and names the rule it used.
-4. **Planned:** code picks a drone and checks weight, battery and fiber length. If not everything fits, it sends a part.
-5. **Approved:** the operator confirms in the IDE.
+3. **Rated:** a tool sets the urgency and names the rule it used.
+4. **Planned:** the model picks the request, the drone and the load; tools give it the weight, battery and fiber checks. If not everything fits, it proposes a part.
+5. **Approved or rejected:** the operator decides in the IDE. A rejection goes back to the model with its reason, and it proposes something else, three attempts at most.
 6. **Done:** the flight ends as `delivered`, `lost` or `returned`, and the state is counted again.
 7. **Recorded:** every step is an event in the log.
 
@@ -26,10 +26,10 @@ Fiber drones cannot be jammed, but each flight uses up a spool of fixed length, 
 |---|---|
 | The message is unclear | asks, does not guess |
 | The model invents a field | a field without a quote from the message is rejected; numbers come from code |
-| The model is down or slow | the operator enters the request by hand, planning still works |
+| The model is down or slow | the agent says so and proposes nothing; the queue, the stock and the log stay in SQLite, and work resumes when the model is back |
 | Not enough stock or payload | partial delivery, the request stays open |
 | The drone is lost | the state is counted again and a retry is proposed |
-| The operator rejects a proposal | it is logged and the next one is offered |
+| The operator rejects a proposal | it is logged with its reason, the model gets the reason and proposes something else; after three rejected attempts the agent stops and waits for the operator |
 
 ## 2. The task
 
@@ -72,7 +72,7 @@ A separate visual interface is allowed if it uses the same agent engine or its l
 | Criterion | Weight | How we answer it |
 |---|---|---|
 | Ingenuity and innovation | 30 % | closed loop from message to flight result; physical budget (weight, battery, fiber); the model never sets a number; built around failure |
-| Relevance to the theme (resilience) | 20 % | no network, message chaos, time pressure, scarce stock; works when the model is down |
+| Relevance to the theme (resilience) | 20 % | no network, message chaos, time pressure, scarce stock; the state and the log survive a model outage |
 | Practical application | 20 % | measured field accuracy and seconds per message on a 16 GB laptop |
 | Design and ease of interaction | 20 % | short commands in the IDE, a fixed proposal card, sources as file and section |
 | Completeness and deployment value | 10 % | ACP over stdio with `acp.json`; domain data in files, checks as a list of functions |
@@ -106,7 +106,7 @@ message generator ──► inbox
 |---|---|---|
 | Message generator | writes radio-style text messages into `inbox` | script |
 | Intake processor | turns a message into a request; rejects fields without a quote; sends unclear ones to clarification | background process |
-| Dispatch agent | scores, checks, proposes one delivery, asks for approval, reports flight results | process started by the IDE over stdio |
+| Dispatch agent | the model composes one delivery from what the tools return (state, score, checks), asks for approval, takes a rejection's reason into the next attempt, reports flight results | process started by the IDE over stdio |
 | Ollama | one local model for both agents | local server |
 | SQLite store | the only shared state | one file, WAL mode |
 | Drone flight simulator | flies approved flights and writes their reports | background process |
@@ -115,7 +115,8 @@ message generator ──► inbox
 
 ### Rules that hold everywhere
 
-- **The model does not set numbers.** It extracts facts and explains. Urgency and flight checks are code, so the same state always gives the same score.
+- **The model does not set numbers.** Urgency scores and flight checks come from tools written in plain code, so the same state always gives the same score and the same check results.
+- **The model makes the plan.** It picks the request, the drone and the load from what the tools return. No code plans in its place and no code vetoes its proposal: the operator does.
 - **Every extracted field carries a quote** from the message. No quote, no field.
 - **State is counted from events.** Per item: `requested`, `delivered`, `in_flight`. Confirmed need = requested − delivered. Planned need = confirmed need − in flight.
 - **State lives in SQLite, not in the chat.** Each proposal is rebuilt from the database.
@@ -205,7 +206,7 @@ Sources:   inbox 14 · stock: tourniquets 40 → 36
 Approve?   yes / no
 ```
 
-The numbers are examples.
+The numbers are examples. A rejection carries a reason: one of a few preset buttons or the operator's own words.
 
 ## 6. Zones and owners
 
@@ -258,11 +259,11 @@ Thresholds marked "target" are proposals to confirm after the first measurement.
 **Dispatch agent and operator flow** (glhfsox)
 
 - A1. `/next` returns one proposal card: what, where, why (score terms), checks (weight, battery, fiber, stock), sources.
-- A2. The same state always gives the same score and the same proposal.
-- A3. A proposal never exceeds payload, battery range, fiber length or stock; if the full request does not fit, it proposes a part and says what remains.
-- A4. Nothing changes until the operator approves through `session/request_permission`. A rejection is logged with its reason, and the next proposal is a different one.
+- A2. The same state always gives the same score and the same check results. The proposal is the model's choice and may differ between runs.
+- A3. Every proposal card shows the weight, battery, fiber and stock checks as the tools computed them, failed ones included; if the full request does not fit, the agent proposes a part and says what remains.
+- A4. Nothing changes until the operator approves through `session/request_permission`. A rejection is logged with its reason and returned to the model, which proposes something else; after three rejected attempts the agent stops and waits for the operator.
 - A5. When a flight report arrives, the agent shows a report card. After `lost` it offers a retry and says what changed. After two losses to one destination it offers no retry without an explicit operator decision.
-- A6. With Ollama stopped, the operator can add a request by hand and still get a proposal.
+- A6. With Ollama stopped, the agent says the model is unavailable and proposes nothing; no state is lost, and `/next` works again once the model is back.
 - A7. `/report` gives the shift summary: requests closed and open, flights delivered and lost, stock used and lost by cause.
 
 **Knowledge base** (spdsslg)
@@ -281,13 +282,15 @@ Thresholds marked "target" are proposals to confirm after the first measurement.
 
 **Later:** see section 10.
 
-**Not doing:** Redis, cloud deployment, a plugin framework, routes with several stops, other carriers in code, letting the model set scores.
+**Not doing:** Redis, cloud deployment, a plugin framework, routes with several stops, other carriers in code, letting the model set scores, planning or vetoing proposals in code, working without the model.
 
 ## 9. Assumptions and risks
 
 - Messages reach the command post somehow (a relay). Radio range is outside the system.
 - A request can be served only if its location is known: from the message, or from an earlier confirmed place of the same sender.
 - Drone and spool numbers (payload, range, weight) are our assumptions, marked as such in the data.
+- The model composes the proposal and no code vetoes it, so a proposal can break a limit. The card then shows that check as failed, and the operator's decision is the only gate.
+- Without Ollama the agents do nothing: no request is parsed and no delivery is proposed.
 - Ollama inside Docker on macOS probably runs without the GPU and much slower. Check before the demo; a native install is the safe choice for the demo laptop.
 - An offline dashboard map needs an offline base layer or a plain grid.
 - Several processes write to one SQLite file. We rely on WAL mode; not tested under load.
@@ -339,3 +342,4 @@ Same pipeline; needs a model that reads Ukrainian well and a labelled set to mea
 - **Minimum reserve:** stock below a set level is issued only with the operator's explicit decision.
 - **Place memory:** the last confirmed place of each sender, with its age; an old entry asks for confirmation.
 - **Other carriers:** a truck or a boat is another row of limits in the data and one more check function.
+- **Candidate list:** code works out every delivery that passes the checks (request, drone, load) with its score, and the model picks from that list instead of composing a proposal with tools. The choice can then be checked against a closed set, but the list has to be built and rebuilt on every change of state.
