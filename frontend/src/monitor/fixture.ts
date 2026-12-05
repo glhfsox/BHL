@@ -1,6 +1,15 @@
 // The single bundled fixture: one fictional shift. All call signs, grid squares and
 // quantities are invented. Swap the source in ./source.ts, not this file's consumers.
-import type { AuditEvent, AuditKind, Flight, ResupplyRequest, Snapshot } from "./types";
+import type {
+  AuditEvent,
+  AuditKind,
+  Flight,
+  InboxBacklog,
+  ItemNeed,
+  MapFrame,
+  ResupplyRequest,
+  Snapshot,
+} from "./types";
 
 const DAY = "2026-03-14T";
 const t = (time: string) => `${DAY}${time}Z`;
@@ -11,7 +20,13 @@ const SRC_RECON = "Agent · reconciliation";
 const SRC_OPERATOR = "Operator · JetBrains";
 const SRC_SIM = "Flight simulator";
 
-const requests: ResupplyRequest[] = [
+type RawRequest = Omit<
+  ResupplyRequest,
+  "messages" | "needs" | "unclearItems" | "held" | "heldReason"
+> &
+  Partial<Pick<ResupplyRequest, "unclearItems" | "held" | "heldReason">>;
+
+const rawRequests: RawRequest[] = [
   {
     id: "R-09",
     sender: "Alder-1",
@@ -23,7 +38,7 @@ const requests: ResupplyRequest[] = [
       channel: SRC_RADIO,
       text: "Depot, this is Alder-1. Grid four-three, zero-five, at the footbridge. Request two stretchers. Over.",
     },
-    location: { easting: 43, northing: 5, dx: 0.35, dy: 0.6, label: "Grid 43-05" },
+    location: { xKm: 4.9, yKm: 2.1, label: "Grid 43-05", source: null },
     items: [{ key: "stretchers", name: "stretchers", singular: "stretcher", requested: 2 }],
     evidence: [
       { field: "Sender", value: "Alder-1", quote: "this is Alder-1" },
@@ -43,7 +58,7 @@ const requests: ResupplyRequest[] = [
       channel: SRC_RADIO,
       text: "Rowan-3 to Depot. We are at grid three-nine, zero-eight, north treeline. Send ten field dressings and two radio batteries. Over.",
     },
-    location: { easting: 39, northing: 8, dx: 0.6, dy: 0.4, label: "Grid 39-08" },
+    location: { xKm: 1.1, yKm: 4.9, label: "Grid 39-08", source: null },
     items: [
       { key: "dressings", name: "field dressings", singular: "field dressing", requested: 10 },
       { key: "batteries", name: "radio batteries", singular: "radio battery", requested: 2 },
@@ -69,7 +84,7 @@ const requests: ResupplyRequest[] = [
       channel: SRC_RADIO,
       text: "Hazel-4 calling Depot. Grid four-four, zero-six, east of the ford. Need three splints and eight litres of water. Over.",
     },
-    location: { easting: 44, northing: 6, dx: 0.3, dy: 0.66, label: "Grid 44-06" },
+    location: { xKm: 5.8, yKm: 3.2, label: "Grid 44-06", source: null },
     items: [
       { key: "splints", name: "splints", singular: "splint", requested: 3 },
       { key: "water", name: "water", singular: "water", unit: "L", requested: 8 },
@@ -94,7 +109,7 @@ const requests: ResupplyRequest[] = [
       channel: SRC_RADIO,
       text: "Birch-2 to Depot. Grid four-one, zero-seven, by the pump house. We need six tourniquets and four litres of water. Over.",
     },
-    location: { easting: 41, northing: 7, dx: 0.5, dy: 0.5, label: "Grid 41-07" },
+    location: { xKm: 3.0, yKm: 4.0, label: "Grid 41-07", source: null },
     items: [
       { key: "tourniquets", name: "tourniquets", singular: "tourniquet", requested: 6 },
       { key: "water", name: "water", singular: "water", unit: "L", requested: 4 },
@@ -117,9 +132,19 @@ const requests: ResupplyRequest[] = [
       id: "M-040",
       receivedAt: t("13:55:02"),
       channel: SRC_RADIO,
-      text: "Willow-6 to Depot. We need five blankets and one stretcher at our position, soonest. Over.",
+      text: "Willow-6 to Depot. We need five blankets and one stretcher and some water at our position, soonest. Over.",
     },
     location: null,
+    unclearItems: [
+      {
+        key: "water",
+        name: "water",
+        singular: "water",
+        unit: "L",
+        quote: "and some water",
+        question: "Willow-6, how many litres of water? Over.",
+      },
+    ],
     items: [
       { key: "blankets", name: "blankets", singular: "blanket", requested: 5 },
       { key: "stretchers", name: "stretchers", singular: "stretcher", requested: 1 },
@@ -150,7 +175,7 @@ const requests: ResupplyRequest[] = [
       channel: SRC_RADIO,
       text: "Depot, Aspen-5. Grid four-four, zero-six, at the ford crossing. Twelve ration packs and two litres of saline. Over.",
     },
-    location: { easting: 44, northing: 6, dx: 0.7, dy: 0.28, label: "Grid 44-06" },
+    location: { xKm: 6.2, yKm: 2.8, label: "Grid 44-06", source: null },
     items: [
       { key: "rations", name: "ration packs", singular: "ration pack", requested: 12 },
       { key: "saline", name: "saline", singular: "saline", unit: "L", requested: 2 },
@@ -174,18 +199,21 @@ const requests: ResupplyRequest[] = [
       channel: SRC_RADIO,
       text: "Elm-7 to Depot. Grid four-zero, zero-four, on the quarry road. Need four tourniquets. Over.",
     },
-    location: { easting: 40, northing: 4, dx: 0.45, dy: 0.5, label: "Grid 40-04" },
+    location: { xKm: -2.4, yKm: 1.0, label: "Grid 40-04", source: null },
     items: [{ key: "tourniquets", name: "tourniquets", singular: "tourniquet", requested: 4 }],
     evidence: [
       { field: "Sender", value: "Elm-7", quote: "Elm-7 to Depot" },
       { field: "Location", value: "Grid 40-04", quote: "Grid four-zero, zero-four" },
       { field: "Tourniquets", value: "4", quote: "four tourniquets" },
     ],
-    stateNote: "New request. No flight has been approved yet.",
+    held: true,
+    heldReason: "waiting for the quarry road to be cleared",
+    stateNote:
+      "On hold: waiting for the quarry road to be cleared. New request. No flight has been approved yet.",
   },
 ];
 
-const flights: Flight[] = [
+const rawFlights: Omit<Flight, "droneId" | "destination">[] = [
   {
     id: "F-04",
     requestId: "R-09",
@@ -254,6 +282,57 @@ const flights: Flight[] = [
     reportText: null,
   },
 ];
+
+const DRONES = ["D-1", "D-2", "D-3"];
+
+const flights: Flight[] = rawFlights.map((flight, index) => {
+  const at = rawRequests.find((request) => request.id === flight.requestId)?.location;
+  return {
+    ...flight,
+    droneId: DRONES[index % DRONES.length] ?? null,
+    destination: at ? { xKm: at.xKm, yKm: at.yKm } : null,
+  };
+});
+
+/** Same rules as the store's v_item_needs: delivered = dropped on delivered flights; in flight = loaded on approved, in_flight and overdue flights. */
+function needsFor(request: RawRequest): ItemNeed[] {
+  const own = flights.filter((flight) => flight.requestId === request.id);
+  return request.items.map((item) => {
+    let delivered = 0;
+    let inFlight = 0;
+    for (const flight of own) {
+      if (flight.status === "delivered") delivered += flight.reported?.[item.key] ?? 0;
+      else if (["approved", "in_flight", "overdue"].includes(flight.status))
+        inFlight += flight.loaded[item.key] ?? 0;
+    }
+    return {
+      key: item.key,
+      requested: item.requested,
+      delivered,
+      inFlight,
+      confirmedNeed: Math.max(0, item.requested - delivered),
+      plannedNeed: Math.max(0, item.requested - delivered - inFlight),
+    };
+  });
+}
+
+const requests: ResupplyRequest[] = rawRequests.map((request) => ({
+  ...request,
+  messages: [request.message],
+  needs: needsFor(request),
+  unclearItems: request.unclearItems ?? [],
+  held: request.held ?? false,
+  heldReason: request.heldReason ?? null,
+}));
+
+const map: MapFrame = {
+  post: { xKm: 0, yKm: 0 },
+  landmarks: [
+    { name: "tree_line", xKm: 4.2, yKm: 6.1, note: null },
+    { name: "water_tower", xKm: -2, yKm: 3.5, note: null },
+    { name: "footbridge", xKm: 4.9, yKm: 2.1, note: null },
+  ],
+};
 
 type RawEvent = [time: string, requestId: string, kind: AuditKind, source: string, summary: string];
 
@@ -423,6 +502,28 @@ function chain(events: RawEvent[]): AuditEvent[] {
   });
 }
 
+const inbox: InboxBacklog = {
+  pendingCount: 2,
+  failedCount: 0,
+  pending: [
+    {
+      id: 101,
+      text: "Depot, this is Cedar-8. Need two radio batteries at the old mill. Over.",
+      receivedAt: t("14:39:40"),
+      attempts: 0,
+      error: null,
+    },
+    {
+      id: 102,
+      text: "Fir-2 to Depot, bandages... say again, grid unclear. Over.",
+      receivedAt: t("14:41:05"),
+      attempts: 1,
+      error: "model did not answer in time",
+    },
+  ],
+  failed: [],
+};
+
 export const SNAPSHOT_TAKEN_AT = t("14:42:10");
 export const STALE_LAST_ATTEMPT_AT = t("14:58:40");
 
@@ -431,4 +532,6 @@ export const fixtureSnapshot: Snapshot = {
   requests,
   flights,
   audit: chain(rawEvents),
+  map,
+  inbox,
 };

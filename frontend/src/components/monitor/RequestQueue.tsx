@@ -1,6 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent } from "react";
 
-import { PanelHeader, StatusGlyph, statusTextClass } from "./bits";
+import { HeldBadge, PanelHeader, StatusGlyph, statusTextClass } from "./bits";
 import { cn } from "@/lib/utils";
 import {
   REQUEST_STATUSES,
@@ -24,6 +24,25 @@ export function outstandingText(request: ResupplyRequest, flights: Flight[]): st
   return "None";
 }
 
+/** Status filters plus two cross-cutting ones: needs attention (red dot) and held. */
+export const QUEUE_FILTER_VALUES: readonly string[] = [
+  "all",
+  "attention",
+  "held",
+  ...REQUEST_STATUSES,
+];
+
+export function matchesFilter(
+  request: ResupplyRequest,
+  flights: Flight[],
+  filter: string,
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "held") return request.held;
+  if (filter === "attention") return attentionFor(request, flights) !== null;
+  return request.status === filter;
+}
+
 export function RequestQueue({
   snapshot,
   selectedId,
@@ -45,7 +64,7 @@ export function RequestQueue({
   const needle = query.trim().toLowerCase();
   const visible = requests.filter(
     (request) =>
-      (statusFilter === "all" || request.status === statusFilter) &&
+      matchesFilter(request, flights, statusFilter) &&
       (needle === "" ||
         request.id.toLowerCase().includes(needle) ||
         request.sender.toLowerCase().includes(needle)),
@@ -97,6 +116,12 @@ export function RequestQueue({
 
   const filters = [
     { value: "all", label: "All", count: requests.length },
+    {
+      value: "attention",
+      label: "Needs attention",
+      count: requests.filter((request) => attentionFor(request, flights) !== null).length,
+    },
+    { value: "held", label: "Held", count: requests.filter((request) => request.held).length },
     ...REQUEST_STATUSES.map((status) => ({
       value: status as string,
       label: STATUS_LABEL[status],
@@ -125,7 +150,7 @@ export function RequestQueue({
           className="h-11 min-w-0 rounded-sm border border-input bg-card px-2 text-[13px] placeholder:text-muted-foreground sm:h-9"
         />
         <select
-          aria-label="Filter by status"
+          aria-label="Filter requests"
           value={statusFilter}
           onChange={(event) => onStatusFilter(event.target.value)}
           className="h-11 max-w-full rounded-sm border border-input bg-card px-2 text-[13px] sm:h-9"
@@ -205,6 +230,7 @@ export function RequestQueue({
                     >
                       <StatusGlyph status={request.status} attention={attention} />
                       {statusText(request, attention)}
+                      {request.held && <HeldBadge reason={request.heldReason} />}
                     </span>
                   </td>
                 </tr>
