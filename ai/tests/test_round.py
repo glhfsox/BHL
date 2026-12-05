@@ -91,6 +91,8 @@ def test_repeating_a_proposal_the_store_refused_is_a_strike() -> None:
     r.refused("no stock")
     assert not r.propose(proposal()) and r.strikes == 1
     assert r.propose(proposal(drone="D-4")) and r.attempt == 1
+    r.refused("the request was answered meanwhile", remember=False)
+    assert r.propose(proposal(drone="D-4"))  # the same flight may pass now: no strike
 
 
 def test_nothing_to_propose_and_cancel() -> None:

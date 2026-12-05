@@ -131,7 +131,7 @@ needs_clarification ──answered──► open ──approved──► in_prog
                                     └── lost, returned, or delivered in part
 ```
 
-A `needs_clarification` request with a location and some items whose quantity is known can send those items: the approval splits it in one transaction, the clear part becomes `open` and flies, the unclear items wait in a new `needs_clarification` request (`R-12` → `R-12.1`).
+A `needs_clarification` request with a location, some items whose quantity is known and at least one item without a quantity can send the known items: the approval splits it in one transaction, the clear part becomes `open` and flies, the unclear items wait in a new `needs_clarification` request (`R-12` → `R-12.1`).
 
 ### Flight reports and failed missions
 

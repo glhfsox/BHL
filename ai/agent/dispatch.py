@@ -115,7 +115,8 @@ async def play(db, round: Round, compose, ask, say) -> None:
                 payload = {**facts, "proposal": proposal, "refusal": refusal.reason, "detail": refusal.detail}
                 store.append_event(db, "proposal_refused", request_id=rid, payload=payload)
                 await say(f"The store refused this flight ({refusal}). It costs no attempt.")
-                round.refused(f"The store refused {json.dumps(proposal)}: {refusal}")
+                changed = state.request(db, rid)["state"] != request["state"]  # the same flight may pass now
+                round.refused(f"The store refused {json.dumps(proposal)}: {refusal}", remember=not changed)
                 continue
             finally:
                 await done(flight is not None)
@@ -332,6 +333,8 @@ def why(db, arg: str) -> str:
     lines.append(f"          {r['casualties'] or 0} wounded{_quote(r['casualties_quote'])}")
     items = db.execute("SELECT sku, requested, quote FROM request_items WHERE request_id = ? ORDER BY sku", (rid,))
     lines += [f"          {i['requested']} {i['sku']}{_quote(i['quote'])}" for i in items]
+    unclear = db.execute("SELECT sku, quote, question FROM request_unclear_items WHERE request_id = ? ORDER BY sku", (rid,))
+    lines += [f"          ? {u['sku']}{_quote(u['quote'])} — {plain(u['question'] or '')}" for u in unclear]
     for e in db.execute("SELECT * FROM events WHERE request_id = ? ORDER BY id", (rid,)):
         first, *more = _event(e, json.loads(e["payload"] or "{}"))
         lines.append(f"#{e['id']:<4} {e['hash'][:8]}  {e['at'][11:19]}  {first}")

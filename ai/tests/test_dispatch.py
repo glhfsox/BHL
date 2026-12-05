@@ -92,7 +92,7 @@ def test_an_unclear_request_answered_while_the_card_is_open_is_a_refusal(db) -> 
         return "approve"
 
     operator = Operator(answered, "approve")
-    round = play(db, operator, proposal(tourniquet=6), proposal(tourniquet=6, water_l=1))
+    round = play(db, operator, proposal(tourniquet=6), proposal(tourniquet=6))  # the same flight passes now
     refused = events(db, "proposal_refused")[0][1]
     assert (refused["refusal"], refused["attempt"]) == ("not_needs_clarification", 1)
     assert "The store refused this flight (not_needs_clarification" in operator.said[1]
@@ -428,6 +428,13 @@ def test_a_card_says_nothing_is_left_to_plan_while_the_rest_is_in_the_air(db) ->
     dispatch.outcome(db, "F-1 delivered")
     (card,), _ = dispatch.reports(db, 0)
     assert "still needed: nothing" in card and "Next:" not in card
+
+
+def test_why_shows_the_items_still_waiting_for_a_quantity(db) -> None:
+    request(db, "R-1", status="needs_clarification", unclear=("water_l",), tourniquet=6)
+    play(db, Operator("approve"), proposal(tourniquet=6))
+    assert '          ? water_l ("some water_l") — How many water_l?' in dispatch.why(db, "R-1.1")
+    assert "? water_l" not in dispatch.why(db, "R-1")
 
 
 def test_why_tells_the_chain_from_the_message_to_the_report(db) -> None:
