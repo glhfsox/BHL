@@ -1,7 +1,7 @@
 # Contract: `inbox` (raw messages) — DRAFT
 
 > **Status: draft, not final.** Owner: spdsslg (`data/`). Columns may still change; open points are listed at the end.
-> The store schema (requests, stock, fleet, flights, events) is SviatoslavShpylovyi's and lives in `contracts/data/store.md` (#33).
+> The store schema (requests, stock, fleet, flights, events) is SviatoslavShpylovyi's and lives in [store.md](store.md).
 > The knowledge base and item catalog are in [knowledge-base.md](knowledge-base.md).
 
 ## Where
@@ -31,8 +31,9 @@ Writes use `BEGIN IMMEDIATE` and keep transactions short.
 CREATE TABLE inbox (
   id           INTEGER PRIMARY KEY,           -- message number, increasing
   text         TEXT    NOT NULL,              -- the radio message as heard
-  sender       TEXT,                          -- call sign if the channel knows it; usually NULL.
-                                              -- Intake still extracts the sender from `text` with a quote.
+  sender       TEXT,                          -- call sign if the channel itself knows it (e.g. a relay); NULL from
+                                              -- the generator. Under review, see open points. The sender used by the
+                                              -- system is requests.sender, extracted by intake from `text` with a quote.
   kind         TEXT CHECK (kind IN ('clear', 'noisy', 'incomplete', 'repeat')),
                                               -- generator label, for the dashboard and evaluation only.
                                               -- Intake must NOT read it. NULL for real input.
@@ -68,6 +69,6 @@ INSERT INTO inbox (text, kind, received_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:
 
 ## Open points
 
-1. **`processing` state** (#35): not needed while one intake process runs. Add it only if we run several.
-2. **Link to requests:** a repeat from the same sender updates an open request (I3), so several inbox rows can map to one request. The link (`request_messages(request_id, inbox_id)` or similar) belongs to the store contract (#33).
-3. **`sender` column:** keep it (a radio relay may know the channel) or drop it so intake only uses the text.
+1. **`sender` column:** kept for now. In the MVP the generator writes only text, so it stays NULL; the system's sender is `requests.sender` (with `sender_quote`), extracted by intake. Intake (oshuptar) to say whether it has a use for it; otherwise it is dropped.
+
+Settled: no `processing` state while one intake process runs (#35); the link to requests is the store's `request_messages(request_id, inbox_id)` ([store.md](store.md)).
