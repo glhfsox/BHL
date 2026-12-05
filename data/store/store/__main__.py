@@ -1,9 +1,12 @@
 """python -m store init [--seed FILE] | verify"""
 import argparse
+import json
+import sqlite3
 import sys
 
 from .db import connect, init_db, verify_chain
-from .ops import load_json, seed
+from .manual import recover_failed_inbox
+from .ops import Refused, load_json, seed
 
 
 def main():
@@ -12,9 +15,19 @@ def main():
     i = sub.add_parser("init", help="create store tables (idempotent); KB tables come from data/kb/load_kb.py")
     i.add_argument("--seed", help="JSON with fleet, spools, stock, landmarks (needs the KB loaded first)")
     sub.add_parser("verify", help="check the event hash chain")
+    sub.add_parser("recover-inbox", help="save an operator's request from JSON on stdin")
     a = p.parse_args()
     conn = connect()
-    if a.cmd == "init":
+    if a.cmd == "recover-inbox":
+        try:
+            print(json.dumps({"requestId": recover_failed_inbox(conn, json.load(sys.stdin))}))
+        except Refused as exc:
+            print(json.dumps({"error": exc.reason, "message": exc.detail}))
+        except json.JSONDecodeError:
+            print(json.dumps({"error": "bad_json"}))
+        except sqlite3.IntegrityError:
+            print(json.dumps({"error": "invalid_request", "message": "Check the selected catalog items and quantities."}))
+    elif a.cmd == "init":
         init_db(conn)
         if a.seed:
             have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}

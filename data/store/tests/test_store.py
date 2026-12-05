@@ -2,11 +2,13 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from store import (Refused, append_event, approve_flight, connect, events_after, hold_request, init_db,
                    mark_overdue, release_request, report_flight, save_request, seed, set_drone_status,
                    split_and_approve, start_flight, verify_chain)
+from store.manual import recover_failed_inbox
 
 HERE = Path(__file__).parent
 SEED = json.loads((HERE.parent / "seed" / "demo.json").read_text())
@@ -49,6 +51,54 @@ class StoreTest(StoreCase):
 
     def stock(self, sku):
         return self.one("SELECT on_hand FROM v_stock WHERE sku = ?", sku)["on_hand"]
+
+    def failed_inbox(self):
+        self.db.execute(
+            """INSERT INTO inbox (id, text, received_at, status, attempts, error)
+               VALUES (15, 'Birch-2 again', '2026-12-05T16:04:00Z', 'failed', 3, 'bad extraction')"""
+        )
+
+    def test_operator_recovery_consumes_message_once_across_connections(self):
+        self.failed_inbox()
+        payload = {"inboxId": 15, "mode": "new", "sender": "Birch-2", "xKm": 4.2, "yKm": 6.1,
+                   "items": [{"sku": "water_l", "quantity": 4}]}
+
+        def submit():
+            conn = connect(Path(self.dir.name) / "bhl.db")
+            try:
+                return recover_failed_inbox(conn, payload)
+            except Refused as exc:
+                return exc.reason
+            finally:
+                conn.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = [pool.submit(submit), pool.submit(submit)]
+            self.assertCountEqual([future.result() for future in results], ["R-13", "inbox_not_failed"])
+        self.assertEqual(self.state("R-13")["received_at"], "2026-12-05T16:04:00Z")
+        self.assertEqual(tuple(self.one("SELECT status, error, attempts FROM inbox WHERE id = 15")),
+                         ("done", "bad extraction", 3))
+        self.assertEqual(self.one("SELECT request_id FROM request_messages WHERE inbox_id = 15")[0], "R-13")
+        self.assertEqual(self.one("SELECT quote FROM request_items WHERE request_id = 'R-13'")[0],
+                         "entered by operator")
+        events = self.db.execute("SELECT payload FROM events WHERE request_id = 'R-13'").fetchall()
+        self.assertEqual([json.loads(event[0])["source"] for event in events], ["operator"])
+        self.assertIsNone(verify_chain(self.db))
+
+    def test_operator_repeat_requires_explicit_target_and_preserves_unmentioned_items(self):
+        self.failed_inbox()
+        original_received_at = self.state()["received_at"]
+        payload = {"inboxId": 15, "mode": "repeat", "items": [{"sku": "water_l", "quantity": 7}]}
+        with self.assertRaisesRegex(Refused, "bad_target"):
+            recover_failed_inbox(self.db, payload)
+        with self.assertRaises(sqlite3.IntegrityError):
+            recover_failed_inbox(self.db, {**payload, "requestId": "R-12",
+                                            "items": [{"sku": "unknown", "quantity": 1}]})
+        self.assertEqual(self.one("SELECT status FROM inbox WHERE id = 15")[0], "failed")
+        self.assertEqual(recover_failed_inbox(self.db, {**payload, "requestId": "R-12"}), "R-12")
+        rows = self.db.execute("SELECT sku, requested FROM request_items WHERE request_id = 'R-12'").fetchall()
+        self.assertCountEqual([tuple(r) for r in rows], [("tourniquet", 6), ("water_l", 7)])
+        self.assertEqual(self.state()["received_at"], original_received_at)
 
     # requests
 

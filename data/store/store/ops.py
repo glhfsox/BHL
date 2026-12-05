@@ -24,7 +24,7 @@ REQUEST_FIELDS = ("status", "sender", "sender_quote", "x_km", "y_km", "location_
                   "casualties", "casualties_quote", "clarification", "split_from")
 
 
-def save_request(conn, request, inbox_id=None):
+def save_request(conn, request, inbox_id=None, *, source=None):
     """Create a request or update it (a repeat from the same sender, I3).
 
     `request`: {"id", "status", "items": [{"sku", "requested", "quote"}],
@@ -66,8 +66,10 @@ def save_request(conn, request, inbox_id=None):
             conn.execute("INSERT OR IGNORE INTO request_messages (request_id, inbox_id) VALUES (?, ?)", (rid, inbox_id))
             conn.execute("UPDATE inbox SET status = 'done', processed_at = ? WHERE id = ?", (t, inbox_id))
         kind = "updated" if exists else "created"
-        append_event(conn, f"request_{kind}", request_id=rid,
-                     payload={"inbox_id": inbox_id, "request": _saved_request(conn, rid)})
+        payload = {"inbox_id": inbox_id, "request": _saved_request(conn, rid)}
+        if source is not None:
+            payload["source"] = source
+        append_event(conn, f"request_{kind}", request_id=rid, payload=payload)
     return kind
 
 

@@ -23,7 +23,7 @@ Writes use `BEGIN IMMEDIATE` and keep transactions short.
 | Message generator (spdsslg) | inserts rows with `status = 'pending'`: `python3 data/generator/gen.py live` or `burst N` ([labelled-messages.md](labelled-messages.md)) |
 | Voice input (later) | inserts rows the same way |
 | Intake processor (oshuptar) | reads `pending` rows in `id` order; sets `done` in the **same transaction** that writes the request (#35); on failure increments `attempts` and stores `error` |
-| Dashboard (spdsslg) | reads |
+| Dashboard | reads and sends operator recovery of failed rows through the store |
 
 ## Table
 
@@ -45,6 +45,9 @@ CREATE INDEX inbox_status ON inbox (status, id);
 ```
 
 Status flow: `pending → done`, or `pending → failed` after the intake gives up. When Ollama is down the row stays `pending` and is retried (#35).
+
+Operator recovery (#55) uses the [store recovery command](store.md#recover-a-failed-inbox-message).
+It changes `failed → done` in the same transaction as the request write and keeps the original text, attempts, and intake error.
 
 ## Example rows
 

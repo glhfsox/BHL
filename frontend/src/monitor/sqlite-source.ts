@@ -26,7 +26,7 @@ const CHANNEL = "Radio net log";
 type Row = Record<string, unknown>;
 
 /** Repo root: the parent of frontend/ when started from it, else the working directory. */
-function repoRoot(): string {
+export function repoRoot(): string {
   const cwd = process.cwd();
   return basename(cwd) === "frontend" ? dirname(cwd) : cwd;
 }
@@ -202,9 +202,14 @@ function readRequests(db: DatabaseSync, flights: Flight[]): ResupplyRequest[] {
     const firstUnclear = unclear.get(id)?.[0];
     const clarificationText = str(r.clarification);
 
-    const evidence = [
+    const evidence: ResupplyRequest["evidence"] = [
       { field: "Sender", value: str(r.sender) ?? "Unknown", quote: str(r.sender_quote) },
-      { field: "Location", value: location?.label ?? "Not stated", quote: str(r.location_note) },
+      {
+        field: "Location",
+        value: location?.label ?? "Not stated",
+        quote: str(r.location_note),
+        ...(r["location_source"] === "operator" ? { source: "operator" as const } : {}),
+      },
     ];
     if (Number(r.casualties) > 0 || str(r.casualties_quote)) {
       evidence.push({
@@ -217,7 +222,8 @@ function readRequests(db: DatabaseSync, flights: Flight[]): ResupplyRequest[] {
       evidence.push({
         field: capitalize(def(String(i.sku)).name),
         value: String(i.requested),
-        quote: str(i.quote),
+        quote: i["quote"] === "entered by operator" ? null : str(i["quote"]),
+        ...(i["quote"] === "entered by operator" ? { source: "operator" as const } : {}),
       });
     }
 
@@ -329,7 +335,8 @@ function auditSource(type: string, payload: Record<string, unknown>): string {
   }
   if (type.startsWith("flight_")) return "Flight simulator";
   if (type.startsWith("request_released") || type.startsWith("request_held")) return "Operator";
-  if (type.startsWith("request_")) return "Agent · intake";
+  if (type.startsWith("request_"))
+    return payload["source"] === "operator" ? "Operator" : "Agent · intake";
   if (type.startsWith("proposal_") || type.startsWith("round_")) return "Agent · dispatch";
   if (type.startsWith("drone_")) return "Operator";
   return "Store";
@@ -442,11 +449,30 @@ function readAudit(db: DatabaseSync): AuditEvent[] {
 /** Pure mapping of an open store connection onto a snapshot (used by tests too). */
 export function readSnapshot(db: DatabaseSync): Snapshot {
   const flights = readFlights(db);
+  const failedMessages = tryAll(
+    db,
+    "SELECT id, text, error, received_at FROM inbox WHERE status = 'failed' ORDER BY id",
+  );
   return {
     takenAt: new Date().toISOString(),
     requests: readRequests(db, flights),
     flights,
     audit: readAudit(db),
+    ...(failedMessages.length
+      ? {
+          failedInbox: {
+            messages: failedMessages.map((row) => ({
+              id: Number(row["id"]),
+              text: String(row["text"]),
+              error: str(row["error"]),
+              receivedAt: iso(row["received_at"]),
+            })),
+            catalog: tryAll(db, "SELECT sku, name, unit FROM items ORDER BY name, sku").map((row) =>
+              itemDef(String(row["sku"]), str(row["name"]), str(row["unit"])),
+            ),
+          },
+        }
+      : {}),
   };
 }
 
