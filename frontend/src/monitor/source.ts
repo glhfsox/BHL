@@ -1,7 +1,10 @@
 // The dashboard reads through SnapshotSource only, and only on the server (loadSnapshot),
-// so a source may read the local SQLite file. To connect the agent's shared store later,
-// add another read-only implementation here and return it from getSnapshotSource;
-// nothing else needs to change.
+// so a source may read the local SQLite file. getSnapshotSource picks one:
+//   ?data=stale                   simulated stale demo (fixture)
+//   BHL_DASHBOARD_SOURCE=sqlite   the agent's shared store (./sqlite-source.ts)
+//   BHL_DASHBOARD_SOURCE=fixture  the bundled fixture
+//   unset                         the store when its file exists, else the fixture
+// The SQLite module is imported dynamically so node:sqlite never reaches the client bundle.
 import { queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 
@@ -38,13 +41,23 @@ function createFixtureSource(state: DemoState): SnapshotSource {
   };
 }
 
-export function getSnapshotSource(state: DemoState): SnapshotSource {
+let sqliteSource: SnapshotSource | null = null;
+
+export async function getSnapshotSource(state: DemoState): Promise<SnapshotSource> {
+  if (state === "stale") return createFixtureSource(state);
+  const mode = process.env.BHL_DASHBOARD_SOURCE;
+  if (mode === "fixture") return createFixtureSource(state);
+  const sqlite = await import("./sqlite-source");
+  if (mode === "sqlite" || (!mode && sqlite.dbFileExists())) {
+    // One instance, so its last-good snapshot survives between polls.
+    return (sqliteSource ??= sqlite.createSqliteSource());
+  }
   return createFixtureSource(state);
 }
 
 const loadSnapshot = createServerFn({ method: "GET" })
   .inputValidator((value: string) => toDemoState(value))
-  .handler(({ data }) => getSnapshotSource(data).load());
+  .handler(async ({ data }) => (await getSnapshotSource(data)).load());
 
 export const snapshotQueryOptions = (state: DemoState) =>
   queryOptions({
