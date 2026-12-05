@@ -1,13 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "@tanstack/react-router";
-import {
-  FileText,
-  ListOrdered,
-  Map as MapIcon,
-  Plane,
-  Wrench,
-  type LucideIcon,
-} from "lucide-react";
+import { FileText, ListOrdered, Map as MapIcon, Plane, type LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { scrollToSection } from "@/lib/scroll";
@@ -95,14 +87,6 @@ export function NavRail({
             </a>
           );
         })}
-        <Link
-          to="/dev"
-          className="relative flex size-11 flex-col items-center justify-center gap-1 rounded-sm text-xs font-medium text-primary-foreground/75 hover:bg-primary-foreground/10 hover:text-primary-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-foreground lg:mx-2 lg:h-16 lg:w-auto"
-        >
-          <Wrench aria-hidden="true" className="size-5" />
-          <span className="hidden lg:inline">Dev</span>
-          <span className="sr-only lg:hidden">Dev tools</span>
-        </Link>
       </nav>
 
       <div className="hidden lg:mt-auto lg:flex lg:flex-col lg:items-center lg:gap-2 lg:px-2">

@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 
-import { guardLocalJson } from "./local-guard.server";
 import { dbFileExists, repoRoot, resolveDbPath } from "./sqlite-source";
 
 interface StoreReply {
@@ -38,8 +37,18 @@ function runStore(payload: string, dbPath: string): Promise<StoreReply> {
 }
 
 export async function recoverInbox(request: Request, url: URL): Promise<Response> {
-  const rejected = guardLocalJson(request, url);
-  if (rejected) return rejected;
+  if (request.method !== "POST") {
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+  if (
+    !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
+    request.headers.get("origin") !== url.origin
+  ) {
+    return Response.json({ error: "local_only" }, { status: 403 });
+  }
+  if (request.headers.get("content-type")?.split(";", 1)[0]?.trim() !== "application/json") {
+    return Response.json({ error: "expected_json" }, { status: 415 });
+  }
   const dbPath = resolveDbPath();
   if (process.env["BHL_DASHBOARD_SOURCE"] === "fixture" || !dbFileExists(dbPath)) {
     return Response.json({ error: "store_unavailable" }, { status: 503 });
