@@ -1,6 +1,6 @@
 import { Fragment, useState, type KeyboardEvent } from "react";
 
-import { FLIGHT_STATUS_COLOR, SectionTitle, Tag } from "./bits";
+import { FLIGHT_STATUS_COLOR, SectionTitle } from "./bits";
 import { cn } from "@/lib/utils";
 import {
   FLIGHT_STATUS_LABEL,
@@ -157,7 +157,7 @@ export function RecordsTabs({
     <section
       id="records"
       aria-label="Flights and audit"
-      className="scroll-mt-10 border-t border-border bg-card"
+      className="scroll-mt-12 border-t border-border bg-card"
     >
       <div className="flex flex-wrap items-center gap-x-3 border-b border-border px-3">
         <div role="tablist" aria-label="Records for the selected request" className="flex">
@@ -173,9 +173,9 @@ export function RecordsTabs({
               onClick={() => onTab(item.value)}
               onKeyDown={onTabKey}
               className={cn(
-                "-mb-px flex h-[34px] items-center gap-1.5 border-b-2 px-3 text-[13px] focus-visible:-outline-offset-2",
+                "font-display -mb-px flex h-12 items-center gap-1.5 border-b-2 px-3 text-base font-bold focus-visible:-outline-offset-2",
                 tab === item.value
-                  ? "border-primary font-semibold text-primary"
+                  ? "border-primary text-primary"
                   : "border-transparent text-muted-foreground hover:text-foreground",
               )}
             >
@@ -184,32 +184,22 @@ export function RecordsTabs({
             </button>
           ))}
         </div>
-        <p className="py-1 text-[12px] text-muted-foreground">
-          For{" "}
-          <span className="font-medium text-foreground">
-            {request.id} / {request.sender}
-          </span>
-        </p>
-        <Tag className="ml-auto">Operator actions in JetBrains</Tag>
+        <span className="ml-auto text-[12px] text-muted-foreground">{request.id}</span>
       </div>
 
       {tab === "flights" ? (
         <div id="panel-flights" role="tabpanel" aria-labelledby="tab-flights">
           {flights.length === 0 ? (
-            <p className="px-3 py-4 text-muted-foreground">
-              No flights linked to {request.id}. A flight appears here once the operator approves
-              one in JetBrains.
-            </p>
+            <p className="px-3 py-4 text-muted-foreground">No flights for {request.id}.</p>
           ) : (
             <div className="overflow-x-auto">
               <table
                 aria-label={`Flights for ${request.id}`}
-                className="w-full min-w-[860px] border-collapse text-left"
+                className="w-full min-w-[790px] border-collapse text-left"
               >
                 <thead>
                   <tr className="h-[28px] text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase [&>th]:border-b [&>th]:border-border [&>th]:px-3 [&>th]:font-semibold">
                     <th scope="col">Flight</th>
-                    <th scope="col">Request</th>
                     <th scope="col">Status</th>
                     <th scope="col">Approved</th>
                     <th scope="col">Launched</th>
@@ -234,7 +224,6 @@ export function RecordsTabs({
                           )}
                         >
                           <td className="font-semibold">{flight.id}</td>
-                          <td>{flight.requestId}</td>
                           <td
                             className={cn(
                               "font-medium whitespace-nowrap",
@@ -271,7 +260,7 @@ export function RecordsTabs({
                         </tr>
                         {open && (
                           <tr>
-                            <td colSpan={10} className="p-0">
+                            <td colSpan={9} className="p-0">
                               <FlightReport snapshot={snapshot} request={request} flight={flight} />
                             </td>
                           </tr>

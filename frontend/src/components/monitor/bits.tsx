@@ -11,7 +11,7 @@ const STATUS_COLOR: Record<RequestStatus, string> = {
   closed: "text-status-closed",
 };
 
-/** Shape and colour both encode the status; a text label always sits beside it. */
+/** Distinct shapes encode request status at a glance. */
 export function StatusGlyph({
   status,
   attention = null,
@@ -60,45 +60,15 @@ export const FLIGHT_STATUS_COLOR: Record<FlightStatus, string> = {
   lost: "text-destructive",
 };
 
-export function Tag({
-  children,
-  tone = "neutral",
-  className,
-}: {
-  children: ReactNode;
-  tone?: "neutral" | "warning" | "danger";
-  className?: string;
-}) {
-  return (
-    <span
-      className={cn(
-        "inline-flex h-5 shrink-0 items-center rounded-[2px] border px-1.5 text-[11px] font-medium whitespace-nowrap",
-        tone === "neutral" && "border-border text-muted-foreground",
-        tone === "warning" && "border-warning/50 text-warning",
-        tone === "danger" && "border-destructive/50 text-destructive",
-        className,
-      )}
-    >
-      {children}
-    </span>
-  );
-}
-
 export function PanelHeader({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="flex min-h-[34px] shrink-0 items-center justify-between gap-2 border-b border-border px-3">
-      <h2 className="truncate text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-        {title}
-      </h2>
+    <div className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+      <h2 className="font-display truncate text-[17px] font-bold tracking-tight">{title}</h2>
       {children}
     </div>
   );
 }
 
 export function SectionTitle({ children }: { children: ReactNode }) {
-  return (
-    <h3 className="mb-1.5 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-      {children}
-    </h3>
-  );
+  return <h3 className="mb-1.5 text-sm font-semibold text-foreground">{children}</h3>;
 }

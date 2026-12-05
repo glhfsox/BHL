@@ -49,12 +49,10 @@ export function RequestGrid({
     <section
       id="grid"
       aria-label="Request grid"
-      className="flex min-h-0 min-w-0 scroll-mt-10 flex-col bg-card"
+      className="flex min-h-0 min-w-0 scroll-mt-12 flex-col bg-card"
     >
-      <PanelHeader title="Request grid">
-        <span className="truncate text-[11px] text-muted-foreground">
-          Schematic · fictional · 1 km squares
-        </span>
+      <PanelHeader title="Grid">
+        <span className="truncate text-[11px] text-muted-foreground">Fictional · 1 km cells</span>
       </PanelHeader>
       <div className="min-h-0 flex-1 overflow-auto p-3">
         <div
@@ -208,41 +206,43 @@ export function RequestGrid({
           })}
         </div>
 
-        <ul
-          aria-label="Legend"
-          className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-2 text-[11px] text-muted-foreground"
-        >
-          {REQUEST_STATUSES.map((status) => (
-            <li key={status} className="flex items-center gap-1">
-              <StatusGlyph status={status} className="size-3" />
-              {STATUS_LABEL[status]}
+        <details className="mt-3 border-t border-border pt-2">
+          <summary className="w-fit cursor-pointer text-xs font-medium">Legend</summary>
+          <ul
+            aria-label="Legend"
+            className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground"
+          >
+            {REQUEST_STATUSES.map((status) => (
+              <li key={status} className="flex items-center gap-1">
+                <StatusGlyph status={status} className="size-3" />
+                {STATUS_LABEL[status]}
+              </li>
+            ))}
+            <li className="flex items-center gap-1">
+              <span className="size-2 rounded-full bg-destructive" aria-hidden="true" />
+              Lost / overdue
             </li>
-          ))}
-          <li className="flex items-center gap-1">
-            <span className="size-2 rounded-full bg-destructive" aria-hidden="true" />
-            Lost or overdue flight
-          </li>
-          <li className="flex items-center gap-1">
-            <span
-              className="size-3 rounded-full ring-2 ring-primary ring-inset"
-              aria-hidden="true"
-            />
-            Selected
-          </li>
-          <li className="flex items-center gap-1">
-            <span
-              className="flex h-3.5 w-4 items-center justify-center rounded-[2px] bg-accent text-[10px] font-semibold text-foreground"
-              aria-hidden="true"
-            >
-              2
-            </span>
-            Requests sharing a square
-          </li>
-        </ul>
+            <li className="flex items-center gap-1">
+              <span
+                className="size-3 rounded-full ring-2 ring-primary ring-inset"
+                aria-hidden="true"
+              />
+              Selected
+            </li>
+            <li className="flex items-center gap-1">
+              <span
+                className="flex h-3.5 w-4 items-center justify-center rounded-[2px] bg-accent text-[10px] font-semibold text-foreground"
+                aria-hidden="true"
+              >
+                2
+              </span>
+              Shared cell
+            </li>
+          </ul>
+        </details>
 
         {unlocated.length > 0 && (
           <div className="mt-2 border-t border-border pt-2">
-            <p className="mb-1 text-[11px] text-muted-foreground">Not plotted</p>
             <ul className="flex flex-col gap-1">
               {unlocated.map((request) => {
                 const selected = request.id === selectedId;
@@ -261,7 +261,7 @@ export function RequestGrid({
                       <span className="font-medium">{request.id}</span>
                       <span>{request.sender}</span>
                       <span className="ml-auto whitespace-nowrap text-warning">
-                        Location unconfirmed
+                        Unconfirmed location
                       </span>
                     </button>
                   </li>

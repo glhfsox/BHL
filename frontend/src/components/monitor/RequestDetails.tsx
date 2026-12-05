@@ -5,18 +5,15 @@ import {
   PanelHeader,
   SectionTitle,
   StatusGlyph,
-  Tag,
   statusTextClass,
 } from "./bits";
 import { cn } from "@/lib/utils";
 import {
   FLIGHT_STATUS_LABEL,
   attentionFor,
-  formatAge,
   formatQty,
   formatTimeSec,
   itemBreakdown,
-  minutesBetween,
   statusText,
   summarize,
   summarizeQuantities,
@@ -74,15 +71,13 @@ export function RequestDetails({
     <section
       id="details"
       aria-label="Request details"
-      className="flex min-h-0 min-w-0 scroll-mt-10 flex-col bg-card lg:col-span-2 xl:col-span-1"
+      className="flex min-h-0 min-w-0 scroll-mt-12 flex-col bg-card lg:col-span-2 xl:col-span-1"
     >
-      <PanelHeader title="Request details">
-        <Tag>Operator actions in JetBrains</Tag>
-      </PanelHeader>
+      <PanelHeader title="Details" />
       <div className="min-h-0 flex-1 overflow-auto">
         <div className="border-b border-border px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h3 className="text-[15px] font-semibold">
+            <h3 className="font-display text-[17px] font-bold">
               {request.id} <span className="text-muted-foreground">/</span> {request.sender}
             </h3>
             <span
@@ -97,7 +92,6 @@ export function RequestDetails({
           </div>
           <p className="mt-1 flex flex-wrap gap-x-3 text-[12px] text-muted-foreground">
             <span>Received {formatTimeSec(request.receivedAt)}</span>
-            <span>Age {formatAge(minutesBetween(request.receivedAt, snapshot.takenAt))}</span>
             {request.location ? (
               <span>{request.location.label}</span>
             ) : (
@@ -107,7 +101,7 @@ export function RequestDetails({
         </div>
 
         <div className="border-b border-border px-3 py-2.5">
-          <SectionTitle>Why it is in this state</SectionTitle>
+          <SectionTitle>Delivery status</SectionTitle>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
             <dt className="text-muted-foreground">Still needed</dt>
             <dd className="font-semibold">{needed || "0"}</dd>
@@ -147,31 +141,30 @@ export function RequestDetails({
               <dd>“{request.clarification.draftQuestion}”</dd>
             </dl>
             <p className="mt-1.5 text-[12px] text-muted-foreground">
-              Drafted {formatTimeSec(request.clarification.draftedAt)}. Not sent — the operator
-              sends or edits it in JetBrains.
+              Unsent · Drafted {formatTimeSec(request.clarification.draftedAt)}
             </p>
           </div>
         )}
 
-        <div className="border-b border-border px-3 py-2.5">
-          <SectionTitle>Original radio message</SectionTitle>
-          <blockquote className="rounded-[3px] border border-border bg-background px-2.5 py-2 leading-relaxed">
+        <details className="border-b border-border px-3 py-2.5">
+          <summary className="w-fit cursor-pointer font-semibold">Radio message</summary>
+          <blockquote className="mt-2 rounded-[3px] border border-border bg-background px-2.5 py-2 leading-relaxed">
             {highlightQuotes(request.message.text, quotes)}
           </blockquote>
           <p className="mt-1 text-[11px] text-muted-foreground">
             {request.message.id} · {request.message.channel} · received{" "}
             {formatTimeSec(request.message.receivedAt)}
           </p>
-        </div>
+        </details>
 
-        <div className="border-b border-border px-3 py-2.5">
-          <SectionTitle>Extracted fields and supporting quotes</SectionTitle>
-          <table aria-label="Extracted fields" className="w-full border-collapse text-left">
+        <details className="border-b border-border px-3 py-2.5">
+          <summary className="w-fit cursor-pointer font-semibold">Extracted fields</summary>
+          <table aria-label="Extracted fields" className="mt-2 w-full border-collapse text-left">
             <thead>
               <tr className="h-6 text-[11px] text-muted-foreground [&>th]:border-b [&>th]:border-border [&>th]:pr-2 [&>th]:font-medium">
                 <th scope="col">Field</th>
                 <th scope="col">Value</th>
-                <th scope="col">Quote from message</th>
+                <th scope="col">Quote</th>
               </tr>
             </thead>
             <tbody>
@@ -183,7 +176,7 @@ export function RequestDetails({
                   </td>
                   <td>
                     {field.quote === null ? (
-                      <span className="text-warning">No quote — not in message</span>
+                      <span className="text-warning">No quote</span>
                     ) : (
                       <q>{field.quote}</q>
                     )}
@@ -192,7 +185,7 @@ export function RequestDetails({
               ))}
             </tbody>
           </table>
-        </div>
+        </details>
 
         <div className="px-3 py-2.5">
           <SectionTitle>Supplies</SectionTitle>
@@ -237,9 +230,6 @@ export function RequestDetails({
               ))}
             </tbody>
           </table>
-          <p className="mt-1.5 text-[11px] text-muted-foreground">
-            Delivered counts only what a flight report says was dropped.
-          </p>
         </div>
       </div>
     </section>

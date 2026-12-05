@@ -1,12 +1,12 @@
-import { Tag } from "./bits";
+import { AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDateTime, formatTimeSec } from "@/monitor/derive";
 import type { DemoState } from "@/monitor/source";
 import type { SnapshotResult } from "@/monitor/types";
 
 const STATES: { value: DemoState; label: string }[] = [
-  { value: "fresh", label: "Fresh snapshot" },
-  { value: "stale", label: "Stale demo" },
+  { value: "fresh", label: "Fresh" },
+  { value: "stale", label: "Stale" },
 ];
 
 export function MonitorHeader({
@@ -19,28 +19,22 @@ export function MonitorHeader({
   onDemoState: (state: DemoState) => void;
 }) {
   const { snapshot, freshness } = result;
-  const stale = freshness.state === "stale";
   return (
-    <header className="border-b border-border bg-card">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h1 className="text-[15px] font-semibold tracking-tight">BHL Resupply Monitor</h1>
-          <Tag>Demo data</Tag>
-          <Tag>Read only</Tag>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:ml-auto">
-          <p className="flex flex-wrap items-center gap-x-2 text-[12px] text-muted-foreground">
-            <span>{stale ? "Last successful snapshot" : "Snapshot"}</span>
-            <time dateTime={snapshot.takenAt} className="font-medium text-foreground">
-              {formatDateTime(snapshot.takenAt)}
-            </time>
-            {stale ? <Tag tone="warning">Stale</Tag> : <Tag>Current</Tag>}
-          </p>
+    <header className="border-b border-border bg-primary text-primary-foreground">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-4 sm:px-6 sm:py-5">
+        <h1 className="font-display text-[clamp(1.5rem,4vw,2.25rem)] leading-tight font-bold tracking-tight">
+          BHL Resupply Monitor
+        </h1>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:ml-auto">
+          <time dateTime={snapshot.takenAt} className="text-[12px] text-primary-foreground/75">
+            {formatDateTime(snapshot.takenAt)}
+          </time>
           <div
             role="group"
             aria-label="Demo state"
-            className="flex overflow-hidden rounded-[3px] border border-border"
+            className="flex items-center rounded-sm border border-primary-foreground/40 p-0.5"
           >
+            <span className="px-2 text-[11px] text-primary-foreground/75">Demo</span>
             {STATES.map((state) => (
               <button
                 key={state.value}
@@ -48,10 +42,10 @@ export function MonitorHeader({
                 aria-pressed={demoState === state.value}
                 onClick={() => onDemoState(state.value)}
                 className={cn(
-                  "h-6 px-2 text-[12px] focus-visible:-outline-offset-2",
+                  "h-10 rounded-sm px-3 text-[12px] focus-visible:outline-primary-foreground sm:h-8",
                   demoState === state.value
-                    ? "bg-primary/15 font-medium text-primary"
-                    : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                    ? "bg-primary-foreground font-medium text-primary focus-visible:outline-primary"
+                    : "hover:bg-primary-foreground/15",
                 )}
               >
                 {state.label}
@@ -63,12 +57,12 @@ export function MonitorHeader({
       {freshness.state === "stale" && (
         <div
           role="status"
-          className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t border-warning/40 bg-warning/10 px-3 py-1.5 text-[12px]"
+          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-border bg-secondary px-4 py-2 text-[12px] text-foreground sm:px-6"
         >
-          <strong className="font-semibold text-warning">Data may be out of date</strong>
-          <span className="text-foreground">
-            Showing the last successful snapshot from {formatDateTime(snapshot.takenAt)}. Refresh
-            attempt at {formatTimeSec(freshness.lastAttemptAt)} failed: {freshness.reason}.
+          <AlertCircle aria-hidden="true" size={14} />
+          <strong className="font-semibold">Stale snapshot</strong>
+          <span className="text-muted-foreground">
+            Refresh failed at {formatTimeSec(freshness.lastAttemptAt)}: {freshness.reason}
           </span>
         </div>
       )}

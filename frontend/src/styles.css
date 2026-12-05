@@ -1,10 +1,3 @@
-/*
- * Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
- * - Keep every @import in this top block, above @theme and the rest of the file. Install an
- *   npm package before @importing its CSS. Never @import a remote URL (web fonts, CDN CSS): the
- *   build resolves @import from the filesystem. Load those with a <link> in the head() of
- *   src/routes/__root.tsx and name the family in a --font-* token in @theme inline below.
- */
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
@@ -77,50 +70,65 @@
 }
 
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Alliance No. 1 Local", ui-sans-serif, system-ui, sans-serif;
+  --font-display:
+    "Alliance No. 2 Local", "Alliance No. 1 Local", ui-sans-serif, system-ui, sans-serif;
 }
 
-/* BHL Resupply Monitor: one dark theme. Graphite canvas, lighter panels, teal for selection,
-   amber for clarification and stale data, muted red for loss and overdue reports. */
+@font-face {
+  font-family: "Alliance No. 1 Local";
+  src:
+    local("Alliance No.1 Regular"), local("Alliance No 1 Regular"), local("Alliance No.1"),
+    local("AllianceNo1-Regular");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Alliance No. 2 Local";
+  src: local("Alliance No.2 Bold"), local("Alliance No 2 Bold"), local("AllianceNo2-Bold");
+  font-weight: 700;
+  font-display: swap;
+}
+
 :root {
-  color-scheme: dark;
+  color-scheme: light;
   --radius: 0.25rem;
-  --background: oklch(0.195 0.011 229.6);
-  --foreground: oklch(0.951 0.007 219.6);
-  --card: oklch(0.241 0.016 232.6);
-  --card-foreground: oklch(0.951 0.007 219.6);
-  --popover: oklch(0.241 0.016 232.6);
-  --popover-foreground: oklch(0.951 0.007 219.6);
-  --primary: oklch(0.8 0.116 180.4);
-  --primary-foreground: oklch(0.195 0.011 229.6);
-  --secondary: oklch(0.277 0.02 230);
-  --secondary-foreground: oklch(0.951 0.007 219.6);
-  --muted: oklch(0.277 0.02 230);
-  --muted-foreground: oklch(0.746 0.021 224.4);
-  --accent: oklch(0.315 0.022 230);
-  --accent-foreground: oklch(0.951 0.007 219.6);
-  --destructive: oklch(0.69 0.14 26.9);
-  --destructive-foreground: oklch(0.195 0.011 229.6);
-  --warning: oklch(0.767 0.138 80.9);
-  --info: oklch(0.747 0.092 249.1);
-  --status-closed: oklch(0.66 0.023 224.5);
-  --grid-line: oklch(0.36 0.026 228.4);
-  --border: oklch(0.335 0.022 230);
-  --input: oklch(0.4 0.026 228.4);
-  --ring: oklch(0.8 0.116 180.4);
-  --chart-1: oklch(0.8 0.116 180.4);
-  --chart-2: oklch(0.747 0.092 249.1);
-  --chart-3: oklch(0.767 0.138 80.9);
-  --chart-4: oklch(0.69 0.14 26.9);
-  --chart-5: oklch(0.66 0.023 224.5);
-  --sidebar: oklch(0.241 0.016 232.6);
-  --sidebar-foreground: oklch(0.951 0.007 219.6);
-  --sidebar-primary: oklch(0.8 0.116 180.4);
-  --sidebar-primary-foreground: oklch(0.195 0.011 229.6);
-  --sidebar-accent: oklch(0.315 0.022 230);
-  --sidebar-accent-foreground: oklch(0.951 0.007 219.6);
-  --sidebar-border: oklch(0.335 0.022 230);
-  --sidebar-ring: oklch(0.8 0.116 180.4);
+  --background: oklch(0.97 0 0);
+  --foreground: oklch(0.16 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.16 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.16 0 0);
+  --primary: oklch(0.16 0 0);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.93 0 0);
+  --secondary-foreground: oklch(0.16 0 0);
+  --muted: oklch(0.95 0 0);
+  --muted-foreground: oklch(0.44 0 0);
+  --accent: oklch(0.92 0 0);
+  --accent-foreground: oklch(0.16 0 0);
+  --destructive: oklch(0.24 0 0);
+  --destructive-foreground: oklch(1 0 0);
+  --warning: oklch(0.32 0 0);
+  --info: oklch(0.36 0 0);
+  --status-closed: oklch(0.47 0 0);
+  --grid-line: oklch(0.8 0 0);
+  --border: oklch(0.86 0 0);
+  --input: oklch(0.63 0 0);
+  --ring: oklch(0.36 0 0);
+  --chart-1: oklch(0.16 0 0);
+  --chart-2: oklch(0.35 0 0);
+  --chart-3: oklch(0.5 0 0);
+  --chart-4: oklch(0.65 0 0);
+  --chart-5: oklch(0.78 0 0);
+  --sidebar: oklch(1 0 0);
+  --sidebar-foreground: oklch(0.16 0 0);
+  --sidebar-primary: oklch(0.16 0 0);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.92 0 0);
+  --sidebar-accent-foreground: oklch(0.16 0 0);
+  --sidebar-border: oklch(0.86 0 0);
+  --sidebar-ring: oklch(0.36 0 0);
 }
 
 @layer base {

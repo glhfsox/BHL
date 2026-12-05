@@ -104,41 +104,34 @@ export function RequestQueue({
     <section
       id="queue"
       aria-label="Request queue"
-      className="flex min-h-0 min-w-0 scroll-mt-10 flex-col bg-card"
+      className="flex min-h-0 min-w-0 scroll-mt-12 flex-col bg-card"
     >
-      <PanelHeader title="Request queue">
+      <PanelHeader title="Queue">
         <span className="shrink-0 text-[11px] text-muted-foreground">
-          {visible.length} of {requests.length} requests
+          {visible.length} / {requests.length}
         </span>
       </PanelHeader>
-      <div className="flex shrink-0 flex-col gap-2 border-b border-border p-2">
+      <div className="flex shrink-0 flex-wrap gap-2 border-b border-border p-3">
         <input
           type="search"
           aria-label="Search by request ID or sender"
-          placeholder="Search by ID or sender"
+          placeholder="Search requests"
           value={query}
           onChange={(event) => onQuery(event.target.value)}
-          className="h-7 w-full rounded-[3px] border border-input bg-background px-2 text-[13px] placeholder:text-muted-foreground"
+          className="h-11 min-w-32 flex-1 rounded-sm border border-input bg-card px-2 text-[13px] placeholder:text-muted-foreground sm:h-9"
         />
-        <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-1">
+        <select
+          aria-label="Filter by status"
+          value={statusFilter}
+          onChange={(event) => onStatusFilter(event.target.value)}
+          className="h-11 max-w-full rounded-sm border border-input bg-card px-2 text-[13px] sm:h-9"
+        >
           {filters.map((filter) => (
-            <button
-              key={filter.value}
-              type="button"
-              aria-pressed={statusFilter === filter.value}
-              onClick={() => onStatusFilter(filter.value)}
-              className={cn(
-                "flex h-6 items-center gap-1 rounded-[3px] border px-2 text-[12px] whitespace-nowrap",
-                statusFilter === filter.value
-                  ? "border-primary bg-primary/15 text-primary"
-                  : "border-border text-muted-foreground hover:bg-accent hover:text-foreground",
-              )}
-            >
-              {filter.label}
-              <span className="opacity-70">{filter.count}</span>
-            </button>
+            <option key={filter.value} value={filter.value}>
+              {filter.label} ({filter.count})
+            </option>
           ))}
-        </div>
+        </select>
       </div>
       <div ref={bodyRef} className="relative min-h-0 flex-1 overflow-auto">
         <table role="grid" aria-label="Requests" className="w-full border-collapse text-left">
@@ -173,7 +166,7 @@ export function RequestQueue({
                   className={cn(
                     "h-[34px] cursor-pointer border-b border-border/70 focus-visible:-outline-offset-2 [&>td]:px-2",
                     selected
-                      ? "bg-primary/15 shadow-[inset_2px_0_0_var(--color-primary)]"
+                      ? "bg-accent shadow-[inset_3px_0_0_var(--color-primary)]"
                       : "hover:bg-accent/60",
                   )}
                 >
@@ -212,9 +205,7 @@ export function RequestQueue({
           </tbody>
         </table>
         {visible.length === 0 && (
-          <p className="p-4 text-center text-muted-foreground">
-            No requests match this search and filter.
-          </p>
+          <p className="p-4 text-center text-muted-foreground">No matching requests.</p>
         )}
       </div>
     </section>

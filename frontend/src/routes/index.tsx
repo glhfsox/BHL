@@ -81,8 +81,11 @@ const SECTIONS = [
 ];
 
 function scrollToSection(id: string) {
+  const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ? "instant"
+    : "smooth";
   requestAnimationFrame(() =>
-    document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "smooth" }),
+    document.getElementById(id)?.scrollIntoView({ block: "start", behavior }),
   );
 }
 
@@ -137,7 +140,7 @@ function Monitor() {
           <a
             key={section.id}
             href={`#${section.id}`}
-            className="flex h-9 flex-1 items-center justify-center border-r border-border text-[12px] font-medium text-muted-foreground last:border-r-0 hover:text-foreground focus-visible:-outline-offset-2"
+            className="flex h-11 flex-1 items-center justify-center border-r border-border text-[12px] font-medium text-muted-foreground last:border-r-0 hover:text-foreground focus-visible:-outline-offset-2"
           >
             {section.label}
           </a>
