@@ -1,5 +1,9 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, stripSearchParams, type ErrorComponentProps } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  stripSearchParams,
+  type ErrorComponentProps,
+} from "@tanstack/react-router";
 
 import { MonitorHeader } from "@/components/monitor/MonitorHeader";
 import { RecordsTabs, type RecordsTab } from "@/components/monitor/RecordsTabs";
@@ -10,7 +14,14 @@ import { REQUEST_STATUSES } from "@/monitor/derive";
 import { snapshotQueryOptions, toDemoState } from "@/monitor/source";
 
 // Everything a reviewer can change lives in the URL, so a view can be shared or reloaded.
-const searchDefaults = { req: "R-12", q: "", status: "all", tab: "flights", flight: "", data: "fresh" };
+const searchDefaults = {
+  req: "R-12",
+  q: "",
+  status: "all",
+  tab: "flights",
+  flight: "",
+  data: "fresh",
+};
 
 type SearchKey = keyof typeof searchDefaults;
 type MonitorSearch = Partial<Record<SearchKey, string>>;
@@ -55,7 +66,9 @@ function MonitorError({ error }: ErrorComponentProps) {
   return (
     <div className="p-4">
       <h1 className="font-semibold">The snapshot could not be read</h1>
-      <p className="mt-1 text-muted-foreground">{error instanceof Error ? error.message : "Unknown error"}</p>
+      <p className="mt-1 text-muted-foreground">
+        {error instanceof Error ? error.message : "Unknown error"}
+      </p>
     </div>
   );
 }
@@ -88,10 +101,14 @@ function Monitor() {
       resetScroll: false,
     });
 
-  const selected = snapshot.requests.find((request) => request.id === search.req) ?? snapshot.requests[0];
-  if (!selected) return <p className="p-4 text-muted-foreground">This snapshot holds no requests.</p>;
+  const selected =
+    snapshot.requests.find((request) => request.id === search.req) ?? snapshot.requests[0];
+  if (!selected)
+    return <p className="p-4 text-muted-foreground">This snapshot holds no requests.</p>;
 
-  const statusFilter = REQUEST_STATUSES.some((status) => status === search.status) ? search.status : "all";
+  const statusFilter = REQUEST_STATUSES.some((status) => status === search.status)
+    ? search.status
+    : "all";
   const tab: RecordsTab = search.tab === "audit" ? "audit" : "flights";
 
   // Details sit below the queue on narrow screens, so bring them into view after a pick.
@@ -107,8 +124,15 @@ function Monitor() {
 
   return (
     <div className="min-h-screen bg-background text-[13px] leading-snug text-foreground">
-      <MonitorHeader result={result} demoState={demoState} onDemoState={(state) => void update({ data: state })} />
-      <nav aria-label="Sections" className="sticky top-0 z-20 flex border-b border-border bg-card lg:hidden">
+      <MonitorHeader
+        result={result}
+        demoState={demoState}
+        onDemoState={(state) => void update({ data: state })}
+      />
+      <nav
+        aria-label="Sections"
+        className="sticky top-0 z-20 flex border-b border-border bg-card lg:hidden"
+      >
         {SECTIONS.map((section) => (
           <a
             key={section.id}

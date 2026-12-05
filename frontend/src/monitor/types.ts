@@ -1,6 +1,7 @@
 export type RequestStatus = "open" | "in_progress" | "needs_clarification" | "closed";
 export type FlightStatus = "in_flight" | "delivered" | "overdue" | "lost";
-export type AuditKind = "message" | "request" | "clarification" | "decision" | "flight" | "report" | "status";
+export type AuditKind =
+  "message" | "request" | "clarification" | "decision" | "flight" | "report" | "status";
 
 export interface ItemDef {
   key: string;
@@ -79,8 +80,7 @@ export interface Snapshot {
 }
 
 export type Freshness =
-  | { state: "fresh" }
-  | { state: "stale"; lastAttemptAt: string; reason: string };
+  { state: "fresh" } | { state: "stale"; lastAttemptAt: string; reason: string };
 
 export interface SnapshotResult {
   /** The last snapshot that was read successfully. */

@@ -20,8 +20,18 @@ describe("resupply accounting", () => {
     expect(request("R-12").status).toBe("open");
     expect(request("R-12").message.text).toContain("need six tourniquets and four litres of water");
     expect(flights.find((f) => f.id === "F-07")?.status).toBe("delivered");
-    expect(line("R-12", "tourniquets")).toMatchObject({ requested: 6, delivered: 4, inFlight: 0, needed: 2 });
-    expect(line("R-12", "water")).toMatchObject({ requested: 4, delivered: 2, inFlight: 0, needed: 2 });
+    expect(line("R-12", "tourniquets")).toMatchObject({
+      requested: 6,
+      delivered: 4,
+      inFlight: 0,
+      needed: 2,
+    });
+    expect(line("R-12", "water")).toMatchObject({
+      requested: 4,
+      delivered: 2,
+      inFlight: 0,
+      needed: 2,
+    });
   });
 
   it("keeps an overdue flight's load in flight, never delivered", () => {

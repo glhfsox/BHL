@@ -46,14 +46,33 @@ export function RequestGrid({
   const shared = [...cells.values()].filter((cell) => cell.count > 1);
 
   return (
-    <section id="grid" aria-label="Request grid" className="flex min-h-0 min-w-0 scroll-mt-10 flex-col bg-card">
+    <section
+      id="grid"
+      aria-label="Request grid"
+      className="flex min-h-0 min-w-0 scroll-mt-10 flex-col bg-card"
+    >
       <PanelHeader title="Request grid">
-        <span className="truncate text-[11px] text-muted-foreground">Schematic · fictional · 1 km squares</span>
+        <span className="truncate text-[11px] text-muted-foreground">
+          Schematic · fictional · 1 km squares
+        </span>
       </PanelHeader>
       <div className="min-h-0 flex-1 overflow-auto p-3">
-        <div className="relative mx-auto w-full max-w-[560px]" style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }}>
-          <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="absolute inset-0 size-full" aria-hidden="true">
-            <rect x={x(E_MIN)} y={y(N_MIN + N_COUNT)} width={E_COUNT * CELL} height={N_COUNT * CELL} className="fill-background" />
+        <div
+          className="relative mx-auto w-full max-w-[560px]"
+          style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }}
+        >
+          <svg
+            viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+            className="absolute inset-0 size-full"
+            aria-hidden="true"
+          >
+            <rect
+              x={x(E_MIN)}
+              y={y(N_MIN + N_COUNT)}
+              width={E_COUNT * CELL}
+              height={N_COUNT * CELL}
+              className="fill-background"
+            />
             {shared.map((cell) => (
               <rect
                 key={`${cell.easting}-${cell.northing}`}
@@ -77,28 +96,77 @@ export function RequestGrid({
               strokeDasharray="5 4"
             />
             {Array.from({ length: E_COUNT + 1 }, (_, i) => (
-              <line key={`v${i}`} x1={x(E_MIN + i)} x2={x(E_MIN + i)} y1={y(N_MIN + N_COUNT)} y2={y(N_MIN)} className="stroke-grid-line" strokeWidth="1" />
+              <line
+                key={`v${i}`}
+                x1={x(E_MIN + i)}
+                x2={x(E_MIN + i)}
+                y1={y(N_MIN + N_COUNT)}
+                y2={y(N_MIN)}
+                className="stroke-grid-line"
+                strokeWidth="1"
+              />
             ))}
             {Array.from({ length: N_COUNT + 1 }, (_, i) => (
-              <line key={`h${i}`} y1={y(N_MIN + i)} y2={y(N_MIN + i)} x1={x(E_MIN)} x2={x(E_MIN + E_COUNT)} className="stroke-grid-line" strokeWidth="1" />
+              <line
+                key={`h${i}`}
+                y1={y(N_MIN + i)}
+                y2={y(N_MIN + i)}
+                x1={x(E_MIN)}
+                x2={x(E_MIN + E_COUNT)}
+                className="stroke-grid-line"
+                strokeWidth="1"
+              />
             ))}
             {Array.from({ length: E_COUNT }, (_, i) => (
-              <text key={`e${i}`} x={x(E_MIN + i + 0.5)} y={HEIGHT - 6} textAnchor="middle" className="fill-muted-foreground text-[11px]">
+              <text
+                key={`e${i}`}
+                x={x(E_MIN + i + 0.5)}
+                y={HEIGHT - 6}
+                textAnchor="middle"
+                className="fill-muted-foreground text-[11px]"
+              >
                 {pad2(E_MIN + i)}
               </text>
             ))}
             {Array.from({ length: N_COUNT }, (_, i) => (
-              <text key={`n${i}`} x={PAD_LEFT - 8} y={y(N_MIN + i + 0.5) + 4} textAnchor="end" className="fill-muted-foreground text-[11px]">
+              <text
+                key={`n${i}`}
+                x={PAD_LEFT - 8}
+                y={y(N_MIN + i + 0.5) + 4}
+                textAnchor="end"
+                className="fill-muted-foreground text-[11px]"
+              >
                 {pad2(N_MIN + i)}
               </text>
             ))}
             {/* Depot */}
-            <rect x={x(38.5) - 5} y={y(3.5) - 5} width="10" height="10" className="fill-card stroke-muted-foreground" strokeWidth="1.2" />
-            <text x={x(38.5) + 9} y={y(3.5) + 4} className="fill-muted-foreground text-[10px]">Depot</text>
+            <rect
+              x={x(38.5) - 5}
+              y={y(3.5) - 5}
+              width="10"
+              height="10"
+              className="fill-card stroke-muted-foreground"
+              strokeWidth="1.2"
+            />
+            <text x={x(38.5) + 9} y={y(3.5) + 4} className="fill-muted-foreground text-[10px]">
+              Depot
+            </text>
             {shared.map((cell) => (
               <g key={`c${cell.easting}-${cell.northing}`}>
-                <rect x={x(cell.easting) + 2} y={y(cell.northing + 1) + 2} width="15" height="13" rx="2" className="fill-accent" />
-                <text x={x(cell.easting) + 9.5} y={y(cell.northing + 1) + 12} textAnchor="middle" className="fill-foreground text-[10px] font-semibold">
+                <rect
+                  x={x(cell.easting) + 2}
+                  y={y(cell.northing + 1) + 2}
+                  width="15"
+                  height="13"
+                  rx="2"
+                  className="fill-accent"
+                />
+                <text
+                  x={x(cell.easting) + 9.5}
+                  y={y(cell.northing + 1) + 12}
+                  textAnchor="middle"
+                  className="fill-foreground text-[10px] font-semibold"
+                >
                   {cell.count}
                 </text>
               </g>
@@ -140,7 +208,10 @@ export function RequestGrid({
           })}
         </div>
 
-        <ul aria-label="Legend" className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-2 text-[11px] text-muted-foreground">
+        <ul
+          aria-label="Legend"
+          className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-2 text-[11px] text-muted-foreground"
+        >
           {REQUEST_STATUSES.map((status) => (
             <li key={status} className="flex items-center gap-1">
               <StatusGlyph status={status} className="size-3" />
@@ -152,11 +223,17 @@ export function RequestGrid({
             Lost or overdue flight
           </li>
           <li className="flex items-center gap-1">
-            <span className="size-3 rounded-full ring-2 ring-primary ring-inset" aria-hidden="true" />
+            <span
+              className="size-3 rounded-full ring-2 ring-primary ring-inset"
+              aria-hidden="true"
+            />
             Selected
           </li>
           <li className="flex items-center gap-1">
-            <span className="flex h-3.5 w-4 items-center justify-center rounded-[2px] bg-accent text-[10px] font-semibold text-foreground" aria-hidden="true">
+            <span
+              className="flex h-3.5 w-4 items-center justify-center rounded-[2px] bg-accent text-[10px] font-semibold text-foreground"
+              aria-hidden="true"
+            >
               2
             </span>
             Requests sharing a square
@@ -183,7 +260,9 @@ export function RequestGrid({
                       <StatusGlyph status={request.status} />
                       <span className="font-medium">{request.id}</span>
                       <span>{request.sender}</span>
-                      <span className="ml-auto whitespace-nowrap text-warning">Location unconfirmed</span>
+                      <span className="ml-auto whitespace-nowrap text-warning">
+                        Location unconfirmed
+                      </span>
                     </button>
                   </li>
                 );

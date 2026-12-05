@@ -82,10 +82,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "BHL Resupply Monitor" },
-      { name: "description", content: "Read-only dashboard for an offline resupply agent: what still needs supplies, which deliveries need attention, and the evidence behind it." },
+      {
+        name: "description",
+        content:
+          "Read-only dashboard for an offline resupply agent: what still needs supplies, which deliveries need attention, and the evidence behind it.",
+      },
       { name: "author", content: "Lovable" },
       { property: "og:title", content: "BHL Resupply Monitor" },
-      { property: "og:description", content: "Read-only dashboard for an offline resupply agent: what still needs supplies, which deliveries need attention, and the evidence behind it." },
+      {
+        property: "og:description",
+        content:
+          "Read-only dashboard for an offline resupply agent: what still needs supplies, which deliveries need attention, and the evidence behind it.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },

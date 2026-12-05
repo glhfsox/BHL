@@ -101,7 +101,11 @@ export function RequestQueue({
   ];
 
   return (
-    <section id="queue" aria-label="Request queue" className="flex min-h-0 min-w-0 scroll-mt-10 flex-col bg-card">
+    <section
+      id="queue"
+      aria-label="Request queue"
+      className="flex min-h-0 min-w-0 scroll-mt-10 flex-col bg-card"
+    >
       <PanelHeader title="Request queue">
         <span className="shrink-0 text-[11px] text-muted-foreground">
           {visible.length} of {requests.length} requests
@@ -140,10 +144,16 @@ export function RequestQueue({
         <table role="grid" aria-label="Requests" className="w-full border-collapse text-left">
           <thead className="sticky top-0 z-10 bg-card">
             <tr className="h-[28px] text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase [&>th]:border-b [&>th]:border-border [&>th]:px-2 [&>th]:font-semibold">
-              <th scope="col" className="w-14">ID</th>
+              <th scope="col" className="w-14">
+                ID
+              </th>
               <th scope="col">Sender</th>
-              <th scope="col" className="hidden w-full sm:table-cell">Outstanding</th>
-              <th scope="col" className="text-right">Age</th>
+              <th scope="col" className="hidden w-full sm:table-cell">
+                Outstanding
+              </th>
+              <th scope="col" className="text-right">
+                Age
+              </th>
               <th scope="col">Status</th>
             </tr>
           </thead>
@@ -162,7 +172,9 @@ export function RequestQueue({
                   onKeyDown={(event) => onRowKey(event, index)}
                   className={cn(
                     "h-[34px] cursor-pointer border-b border-border/70 focus-visible:-outline-offset-2 [&>td]:px-2",
-                    selected ? "bg-primary/15 shadow-[inset_2px_0_0_var(--color-primary)]" : "hover:bg-accent/60",
+                    selected
+                      ? "bg-primary/15 shadow-[inset_2px_0_0_var(--color-primary)]"
+                      : "hover:bg-accent/60",
                   )}
                 >
                   <td className="font-medium whitespace-nowrap">{request.id}</td>
@@ -172,14 +184,24 @@ export function RequestQueue({
                       {outstanding}
                     </span>
                   </td>
-                  <td className="hidden max-w-0 truncate text-muted-foreground sm:table-cell" title={outstanding}>
-                    <span className={outstanding === "None" ? undefined : "text-foreground"}>{outstanding}</span>
+                  <td
+                    className="hidden max-w-0 truncate text-muted-foreground sm:table-cell"
+                    title={outstanding}
+                  >
+                    <span className={outstanding === "None" ? undefined : "text-foreground"}>
+                      {outstanding}
+                    </span>
                   </td>
                   <td className="text-right whitespace-nowrap text-muted-foreground">
                     {formatAge(minutesBetween(request.receivedAt, snapshot.takenAt))}
                   </td>
                   <td className="py-1 sm:whitespace-nowrap">
-                    <span className={cn("flex items-center gap-1.5 leading-tight", statusTextClass(request.status, attention))}>
+                    <span
+                      className={cn(
+                        "flex items-center gap-1.5 leading-tight",
+                        statusTextClass(request.status, attention),
+                      )}
+                    >
                       <StatusGlyph status={request.status} attention={attention} />
                       {statusText(request, attention)}
                     </span>
@@ -190,7 +212,9 @@ export function RequestQueue({
           </tbody>
         </table>
         {visible.length === 0 && (
-          <p className="p-4 text-center text-muted-foreground">No requests match this search and filter.</p>
+          <p className="p-4 text-center text-muted-foreground">
+            No requests match this search and filter.
+          </p>
         )}
       </div>
     </section>

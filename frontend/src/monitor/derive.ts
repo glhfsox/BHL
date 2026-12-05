@@ -1,4 +1,11 @@
-import type { Flight, FlightStatus, ItemDef, RequestStatus, RequestedItem, ResupplyRequest } from "./types";
+import type {
+  Flight,
+  FlightStatus,
+  ItemDef,
+  RequestStatus,
+  RequestedItem,
+  ResupplyRequest,
+} from "./types";
 
 export const REQUEST_STATUSES: readonly RequestStatus[] = [
   "open",
@@ -55,7 +62,10 @@ export function itemBreakdown(request: ResupplyRequest, flights: Flight[]): Item
   });
 }
 
-export function summarize(breakdown: ItemBreakdown[], field: "needed" | "inFlight" | "delivered"): string {
+export function summarize(
+  breakdown: ItemBreakdown[],
+  field: "needed" | "inFlight" | "delivered",
+): string {
   return breakdown
     .filter((line) => line[field] > 0)
     .map((line) => formatQty(line.item, line[field]))

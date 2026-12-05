@@ -31,7 +31,15 @@ export function StatusGlyph({
       {status === "in_progress" && <path d="M6 2.5 11 8 6 13.5 1 8Z" fill="currentColor" />}
       {status === "needs_clarification" && <path d="M6 3 11 12.5H1Z" fill="currentColor" />}
       {status === "closed" && (
-        <rect x="2" y="4" width="8" height="8" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <rect
+          x="2"
+          y="4"
+          width="8"
+          height="8"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        />
       )}
       {attention && (
         <circle cx="11" cy="3" r="2.6" className="fill-destructive stroke-card" strokeWidth="1" />

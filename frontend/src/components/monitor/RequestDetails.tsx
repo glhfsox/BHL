@@ -1,6 +1,13 @@
 import type { ReactNode } from "react";
 
-import { FLIGHT_STATUS_COLOR, PanelHeader, SectionTitle, StatusGlyph, Tag, statusTextClass } from "./bits";
+import {
+  FLIGHT_STATUS_COLOR,
+  PanelHeader,
+  SectionTitle,
+  StatusGlyph,
+  Tag,
+  statusTextClass,
+} from "./bits";
 import { cn } from "@/lib/utils";
 import {
   FLIGHT_STATUS_LABEL,
@@ -27,7 +34,10 @@ function highlightQuotes(text: string, quotes: string[]): ReactNode[] {
     if (span.start < cursor) continue;
     if (span.start > cursor) parts.push(text.slice(cursor, span.start));
     parts.push(
-      <mark key={span.start} className="rounded-[2px] bg-accent px-0.5 text-foreground underline decoration-muted-foreground decoration-dotted underline-offset-2">
+      <mark
+        key={span.start}
+        className="rounded-[2px] bg-accent px-0.5 text-foreground underline decoration-muted-foreground decoration-dotted underline-offset-2"
+      >
         {text.slice(span.start, span.start + span.length)}
       </mark>,
     );
@@ -75,7 +85,12 @@ export function RequestDetails({
             <h3 className="text-[15px] font-semibold">
               {request.id} <span className="text-muted-foreground">/</span> {request.sender}
             </h3>
-            <span className={cn("flex items-center gap-1.5 font-medium", statusTextClass(request.status, attention))}>
+            <span
+              className={cn(
+                "flex items-center gap-1.5 font-medium",
+                statusTextClass(request.status, attention),
+              )}
+            >
               <StatusGlyph status={request.status} attention={attention} />
               {statusText(request, attention, true)}
             </span>
@@ -110,7 +125,9 @@ export function RequestDetails({
                     className="flex min-h-[26px] w-full flex-wrap items-center gap-x-2 rounded-[3px] border border-border px-2 py-0.5 text-left text-[12px] hover:bg-accent"
                   >
                     <span className="font-semibold">{flight.id}</span>
-                    <span className={FLIGHT_STATUS_COLOR[flight.status]}>{FLIGHT_STATUS_LABEL[flight.status]}</span>
+                    <span className={FLIGHT_STATUS_COLOR[flight.status]}>
+                      {FLIGHT_STATUS_LABEL[flight.status]}
+                    </span>
                     <span className="text-muted-foreground">{flightSummary(request, flight)}</span>
                     <span className="ml-auto text-primary">View report</span>
                   </button>
@@ -130,8 +147,8 @@ export function RequestDetails({
               <dd>“{request.clarification.draftQuestion}”</dd>
             </dl>
             <p className="mt-1.5 text-[12px] text-muted-foreground">
-              Drafted {formatTimeSec(request.clarification.draftedAt)}. Not sent — the operator sends or
-              edits it in JetBrains.
+              Drafted {formatTimeSec(request.clarification.draftedAt)}. Not sent — the operator
+              sends or edits it in JetBrains.
             </p>
           </div>
         )}
@@ -142,7 +159,8 @@ export function RequestDetails({
             {highlightQuotes(request.message.text, quotes)}
           </blockquote>
           <p className="mt-1 text-[11px] text-muted-foreground">
-            {request.message.id} · {request.message.channel} · received {formatTimeSec(request.message.receivedAt)}
+            {request.message.id} · {request.message.channel} · received{" "}
+            {formatTimeSec(request.message.receivedAt)}
           </p>
         </div>
 
@@ -160,7 +178,9 @@ export function RequestDetails({
               {request.evidence.map((field) => (
                 <tr key={field.field} className="h-[28px] border-b border-border/60 [&>td]:pr-2">
                   <td className="text-muted-foreground">{field.field}</td>
-                  <td className={cn("font-medium", field.quote === null && "text-warning")}>{field.value}</td>
+                  <td className={cn("font-medium", field.quote === null && "text-warning")}>
+                    {field.value}
+                  </td>
                   <td>
                     {field.quote === null ? (
                       <span className="text-warning">No quote — not in message</span>
@@ -180,10 +200,18 @@ export function RequestDetails({
             <thead>
               <tr className="h-6 text-[11px] text-muted-foreground [&>th]:border-b [&>th]:border-border [&>th]:font-medium">
                 <th scope="col">Item</th>
-                <th scope="col" className="text-right">Requested</th>
-                <th scope="col" className="text-right">Delivered</th>
-                <th scope="col" className="text-right">In flight</th>
-                <th scope="col" className="text-right">Still needed</th>
+                <th scope="col" className="text-right">
+                  Requested
+                </th>
+                <th scope="col" className="text-right">
+                  Delivered
+                </th>
+                <th scope="col" className="text-right">
+                  In flight
+                </th>
+                <th scope="col" className="text-right">
+                  Still needed
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -196,7 +224,12 @@ export function RequestDetails({
                   <td className="text-right">{line.requested}</td>
                   <td className="text-right">{line.delivered}</td>
                   <td className="text-right">{line.inFlight}</td>
-                  <td className={cn("text-right", line.needed > 0 ? "font-semibold" : "text-muted-foreground")}>
+                  <td
+                    className={cn(
+                      "text-right",
+                      line.needed > 0 ? "font-semibold" : "text-muted-foreground",
+                    )}
+                  >
                     <span className="sr-only">{formatQty(line.item, line.needed)}: </span>
                     {line.needed}
                   </td>

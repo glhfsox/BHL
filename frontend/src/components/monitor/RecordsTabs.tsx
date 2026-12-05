@@ -27,7 +27,15 @@ const KIND_LABEL: Record<AuditKind, string> = {
   status: "Status",
 };
 
-function FlightReport({ snapshot, request, flight }: { snapshot: Snapshot; request: ResupplyRequest; flight: Flight }) {
+function FlightReport({
+  snapshot,
+  request,
+  flight,
+}: {
+  snapshot: Snapshot;
+  request: ResupplyRequest;
+  flight: Flight;
+}) {
   const breakdown = itemBreakdown(request, snapshot.flights);
   const needed = summarize(breakdown, "needed");
   const inFlight = summarize(breakdown, "inFlight");
@@ -47,8 +55,8 @@ function FlightReport({ snapshot, request, flight }: { snapshot: Snapshot; reque
         ) : flight.status === "overdue" ? (
           <p className="text-destructive">
             No report received. It was due at {formatTime(flight.reportDueAt)} and is{" "}
-            {formatAge(minutesBetween(flight.reportDueAt, snapshot.takenAt))} overdue at this snapshot.
-            The outcome is unresolved.
+            {formatAge(minutesBetween(flight.reportDueAt, snapshot.takenAt))} overdue at this
+            snapshot. The outcome is unresolved.
           </p>
         ) : (
           <p className="text-muted-foreground">
@@ -68,9 +76,15 @@ function FlightReport({ snapshot, request, flight }: { snapshot: Snapshot; reque
           <thead>
             <tr className="h-6 text-[11px] text-muted-foreground [&>th]:border-b [&>th]:border-border [&>th]:font-medium">
               <th scope="col">Item</th>
-              <th scope="col" className="text-right">Requested</th>
-              <th scope="col" className="text-right">Loaded</th>
-              <th scope="col" className="text-right">Reported dropped</th>
+              <th scope="col" className="text-right">
+                Requested
+              </th>
+              <th scope="col" className="text-right">
+                Loaded
+              </th>
+              <th scope="col" className="text-right">
+                Reported dropped
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -91,8 +105,8 @@ function FlightReport({ snapshot, request, flight }: { snapshot: Snapshot; reque
         </table>
         <p className="mt-2">
           <span className="text-muted-foreground">Effect on {request.id}: </span>
-          <span className="font-semibold">{STATUS_LABEL[request.status]}</span> — still needed: {needed || "0"} · in
-          flight: {inFlight || "0"}
+          <span className="font-semibold">{STATUS_LABEL[request.status]}</span> — still needed:{" "}
+          {needed || "0"} · in flight: {inFlight || "0"}
         </p>
       </div>
     </div>
@@ -140,7 +154,11 @@ export function RecordsTabs({
   ];
 
   return (
-    <section id="records" aria-label="Flights and audit" className="scroll-mt-10 border-t border-border bg-card">
+    <section
+      id="records"
+      aria-label="Flights and audit"
+      className="scroll-mt-10 border-t border-border bg-card"
+    >
       <div className="flex flex-wrap items-center gap-x-3 border-b border-border px-3">
         <div role="tablist" aria-label="Records for the selected request" className="flex">
           {tabs.map((item) => (
@@ -167,7 +185,10 @@ export function RecordsTabs({
           ))}
         </div>
         <p className="py-1 text-[12px] text-muted-foreground">
-          For <span className="font-medium text-foreground">{request.id} / {request.sender}</span>
+          For{" "}
+          <span className="font-medium text-foreground">
+            {request.id} / {request.sender}
+          </span>
         </p>
         <Tag className="ml-auto">Operator actions in JetBrains</Tag>
       </div>
@@ -176,11 +197,15 @@ export function RecordsTabs({
         <div id="panel-flights" role="tabpanel" aria-labelledby="tab-flights">
           {flights.length === 0 ? (
             <p className="px-3 py-4 text-muted-foreground">
-              No flights linked to {request.id}. A flight appears here once the operator approves one in JetBrains.
+              No flights linked to {request.id}. A flight appears here once the operator approves
+              one in JetBrains.
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table aria-label={`Flights for ${request.id}`} className="w-full min-w-[860px] border-collapse text-left">
+              <table
+                aria-label={`Flights for ${request.id}`}
+                className="w-full min-w-[860px] border-collapse text-left"
+              >
                 <thead>
                   <tr className="h-[28px] text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase [&>th]:border-b [&>th]:border-border [&>th]:px-3 [&>th]:font-semibold">
                     <th scope="col">Flight</th>
@@ -192,7 +217,9 @@ export function RecordsTabs({
                     <th scope="col">Reported</th>
                     <th scope="col">Reported quantities</th>
                     <th scope="col">Reported cause</th>
-                    <th scope="col"><span className="sr-only">Report</span></th>
+                    <th scope="col">
+                      <span className="sr-only">Report</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -200,10 +227,20 @@ export function RecordsTabs({
                     const open = flight.id === openFlightId;
                     return (
                       <Fragment key={flight.id}>
-                        <tr className={cn("h-[34px] border-b border-border/70 [&>td]:px-3", open && "bg-primary/10")}>
+                        <tr
+                          className={cn(
+                            "h-[34px] border-b border-border/70 [&>td]:px-3",
+                            open && "bg-primary/10",
+                          )}
+                        >
                           <td className="font-semibold">{flight.id}</td>
                           <td>{flight.requestId}</td>
-                          <td className={cn("font-medium whitespace-nowrap", FLIGHT_STATUS_COLOR[flight.status])}>
+                          <td
+                            className={cn(
+                              "font-medium whitespace-nowrap",
+                              FLIGHT_STATUS_COLOR[flight.status],
+                            )}
+                          >
                             {FLIGHT_STATUS_LABEL[flight.status]}
                           </td>
                           <td>{formatTime(flight.approvedAt)}</td>
@@ -217,7 +254,9 @@ export function RecordsTabs({
                               <span className="text-muted-foreground">Awaiting report</span>
                             )}
                           </td>
-                          <td>{flight.cause ?? <span className="text-muted-foreground">—</span>}</td>
+                          <td>
+                            {flight.cause ?? <span className="text-muted-foreground">—</span>}
+                          </td>
                           <td className="text-right">
                             <button
                               type="button"
@@ -253,10 +292,16 @@ export function RecordsTabs({
               return (
                 <li key={event.id} className="border-b border-border/70">
                   <div className="grid min-h-[34px] grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-3 py-1 md:grid-cols-[4.5rem_8.5rem_11rem_minmax(0,1fr)_auto]">
-                    <time dateTime={event.at} className="text-muted-foreground">{formatTimeSec(event.at)}</time>
+                    <time dateTime={event.at} className="text-muted-foreground">
+                      {formatTimeSec(event.at)}
+                    </time>
                     <span className="font-medium">{KIND_LABEL[event.kind]}</span>
-                    <span className="col-start-2 text-[12px] text-muted-foreground md:col-start-auto">{event.source}</span>
-                    <span className="col-span-2 col-start-2 md:col-span-1 md:col-start-auto">{event.summary}</span>
+                    <span className="col-start-2 text-[12px] text-muted-foreground md:col-start-auto">
+                      {event.source}
+                    </span>
+                    <span className="col-span-2 col-start-2 md:col-span-1 md:col-start-auto">
+                      {event.summary}
+                    </span>
                     <button
                       type="button"
                       aria-expanded={open}
