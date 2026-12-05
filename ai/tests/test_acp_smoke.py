@@ -6,17 +6,18 @@ import os
 import sys
 from pathlib import Path
 
+import store
 from acp import PROTOCOL_VERSION, spawn_agent_process
 from acp.interfaces import Client
 from acp.schema import AllowedOutcome, DeniedOutcome, RequestPermissionResponse, TextContentBlock
-from storekit import new_db, proposal, request
+from storekit import TOWER, new_db, proposal, request
 
 AI_DIR = Path(__file__).resolve().parents[1]
 
 
 class Operator(Client):
     def __init__(self, *choices: str) -> None:
-        self.choices, self.said, self.asked = list(choices), [], []
+        self.choices, self.said, self.asked, self.closed = list(choices), [], [], []
 
     def on_connect(self, conn) -> None:
         pass
@@ -24,6 +25,8 @@ class Operator(Client):
     async def session_update(self, session_id, update, **kwargs) -> None:
         if getattr(update, "session_update", "") == "agent_message_chunk":
             self.said.append(update.content.text.strip())
+        elif getattr(update, "session_update", "") == "tool_call_update":
+            self.closed.append(update.status)  # how each dialog's tool call ended
 
     async def request_permission(self, session_id, tool_call, options, **kwargs) -> RequestPermissionResponse:
         self.asked.append([option.option_id for option in options])
@@ -67,6 +70,19 @@ def test_next_shows_the_card_asks_and_creates_the_flight(tmp_path) -> None:
     assert operator.asked == [["approve", "skip", "drone_unavailable", "hold", "other"]]
     assert "NEXT DELIVERY   request R-1 → Birch-2" in operator.said[0]
     assert operator.said[1] == "Approved: flight F-1 created." and operator.said[2].startswith("F-1  approved  R-1  D-1")
+    assert operator.closed == ["completed"]
+
+
+def test_an_approval_the_store_refuses_ends_as_a_failed_tool_call(tmp_path) -> None:
+    db = new_db(tmp_path / "bhl.db")
+    request(db, "R-1", tourniquet=2)
+    request(db, "R-2", TOWER, tourniquet=1)
+    store.approve_flight(db, "R-2", "D-1", "spool-10km", {"tourniquet": 1})  # D-1 is in the air
+    db.close()
+    operator = Operator("approve", "approve")
+    talk(operator, tmp_path / "bhl.db", "/next", proposals=[proposal(tourniquet=2), proposal(drone="D-2", tourniquet=2)])
+    assert "The store refused this flight (drone_not_ready: D-1 is in_flight)" in operator.said[1]
+    assert operator.said[-1] == "Approved: flight F-2 created." and operator.closed == ["failed", "completed"]
 
 
 def test_the_reason_arrives_in_the_next_turn(tmp_path) -> None:
@@ -76,7 +92,7 @@ def test_the_reason_arrives_in_the_next_turn(tmp_path) -> None:
     assert operator.said[1].startswith("Why not?")
     assert operator.said[2] == "This round waits for your reason: type it, or /cancel."
     assert "attempt 2 of 3" in operator.said[3] and operator.said[4] == "Approved: flight F-1 created."
-    assert operator.said[5] == "Refused by the store: not_held: R-1."
+    assert operator.said[5] == "R-1 is neither held nor skipped: nothing to release."
 
 
 def test_plain_text_gets_the_command_list_and_next_without_ollama_says_so(tmp_path) -> None:

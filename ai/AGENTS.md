@@ -17,7 +17,7 @@ Local agents. Owners: glhfsox (dispatch agent, operator flow), oshuptar (intake 
 |---|---|
 | `/next` | one round: up to three proposals, each shown as a card with five options (Approve, Skip for now, Drone unavailable, Hold request, Other reason…). After "Other reason…" the next message is the reason |
 | `/outcome` | lists flights not finished yet; `/outcome F-7 delivered\|lost\|returned [cause]` reports one as the operator |
-| `/release R-12` | puts a held request back in the queue |
+| `/release R-12` | puts a held or skipped request back in the queue |
 | `/drone D-3 ready\|maintenance [reason]` | brings a drone back or takes it out |
 | `/cancel` | drops the round that waits for a reason |
 

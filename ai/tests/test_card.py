@@ -21,8 +21,13 @@ def test_a_partial_delivery_that_passes_every_check(db) -> None:
         "With:      D-1 · spool-10km · 7.406 km · cargo 1.48 kg",
         "Why:       life_saving +100 · 2 wounded +20 · waiting 14 min +7 = 127"
         + "   [kb/triage.md#urgency-levels, kb/triage.md#casualties, kb/triage.md#waiting]",
-        "Checks:    weight 2.38 of 3 kg OK · battery 14.812 of 19.2 km OK · fiber 8.887 of 10 km OK",
-        "           stock OK · need OK · drone OK · request OK",
+        "Checks:    weight 2.38 of 3 kg OK",
+        "           battery 14.812 of 19.2 km OK",
+        "           fiber 8.887 of 10 km OK",
+        "           stock OK",
+        "           need OK",
+        "           drone OK",
+        "           request OK",
         "Sources:   inbox none linked · stock: tourniquet 40 → 34, water_l 10 → 9",
         "```",
     ]
@@ -66,5 +71,6 @@ def test_a_request_with_nothing_left_to_send(db) -> None:
     request(db, "R-1", tourniquet=2)
     store.approve_flight(db, "R-1", "D-1", "spool-10km", {"tourniquet": 2})
     text = show(db, proposal(drone="D-2", tourniquet=1), "not in the queue")
+    assert "Send:      1 tourniquet   (nothing of this request is still needed)" in text
     assert "Why:       nothing of this request is still needed" in text
     assert "need FAILED (still needed: 0 tourniquet)" in text
