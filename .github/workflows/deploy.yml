@@ -1,9 +1,10 @@
 name: deploy
-# dev → staging (every service as <name>-stg) on every merge; main → production on every merge.
-# Bot merges use GITHUB_TOKEN and trigger no push event, so auto-merge dispatches this workflow after each merge.
+# main → production on every push; dev → staging (every service as <name>-stg) only on demand:
+# a merged PR labelled `stg` (auto-merge dispatches it) or `gh workflow run deploy.yml --ref dev`.
+# Bot merges use GITHUB_TOKEN and trigger no push event, so auto-merge dispatches this workflow after its merges.
 on:
   push:
-    branches: [main, dev]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:

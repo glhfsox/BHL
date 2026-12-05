@@ -28,9 +28,10 @@ Input: PR number `N` and head SHA `SHA` (the commit the gate ran on).
 - Don't judge code quality or style inside a zone; that's the owner's responsibility. Block only on these rules.
 
 ## Release PRs (base `main`)
-`main` is production and is updated only with commits of `dev` that staging ran successfully (every merge into `dev` deploys staging automatically).
+`main` is production and is updated only with commits of `dev` that were tested on staging (staging deploys `dev` only on demand).
 - Head is not `dev`, or `isCrossRepository` is true → comment: PRs into `main` come only from `dev` (`gh pr create -B main -H dev`); retarget this one to `dev`. Don't merge.
 - Head is `dev`: the zone, STATE.md and contract rules were already applied when each change landed in `dev`; don't apply them again.
+- The PR body must have a line `Tested on staging: <sha>` whose sha (7 or more hex chars) is a prefix of `SHA`. Otherwise comment: `dev` moved past the tested commit or the line is missing; deploy `dev` to staging (`gh workflow run deploy.yml --ref dev`), test it, then put its sha in the body. Don't merge.
 - Staging must have run this exact commit: `gh run list --workflow deploy.yml --branch dev --commit SHA --json status,conclusion`.
   - A run with conclusion `success` → go on.
   - No success, but a run is `queued` or `in_progress` → skip without commenting: the staging deploy re-runs you when it finishes.
