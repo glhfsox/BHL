@@ -1,8 +1,10 @@
-"""The model proposes: one Ollama conversation per attempt, two read-only tools, the operator decides afterwards.
+"""The model proposes: one Ollama conversation per attempt, three read-only tools, the operator decides afterwards.
 
 Each call of compose starts a new conversation from a fresh snapshot (prompt.situation): what was rejected reaches
-the model through the snapshot, never through an old conversation. The model can call check (state.check) and
-propose; nothing it does writes to the store.
+the model through the snapshot, never through an old conversation. The model can call fit (state.fit), check
+(state.check) and propose; nothing it does writes to the store. Only the first call of a reply is carried out: a call
+sent together with fit could not have read its answer. A proposal with a failed check goes back to the model once,
+with what fit says: it may take that, or propose again, and that one the operator sees as it is.
 """
 
 import asyncio
@@ -16,10 +18,12 @@ from . import prompt, state
 from .dispatch import shaped
 from .numbers import ModelDown, Unusable
 
-NUM_CTX = 40960  # qwen3:8b's whole window; Ollama loads models with 4096 unless asked
+# Per request. Ollama keeps OLLAMA_NUM_PARALLEL such windows in memory (4 × 6144 fits a 16 GB Mac; 40960 took 11 GB
+# for one), so /next does not wait for intake. A request of the queue takes ~230 tokens: about 14 fit.
+NUM_CTX = 6144
 MAX_REPLIES = 6  # model replies per attempt; each is a tool call or the end
 TIMEOUT_S = 120
-ROOM = 4096  # tokens left for the replies and check answers after the snapshot; past it Ollama drops the oldest
+ROOM = 1536  # tokens left for the replies and tool answers after the snapshot (~200 a reply); past it Ollama drops the oldest
 
 
 def composer(client=None):
@@ -49,35 +53,51 @@ def composer(client=None):
 
 async def _talk(client, model: str, db, snapshot: str) -> dict:
     messages = [{"role": "system", "content": prompt.SYSTEM}, {"role": "user", "content": snapshot}]
-    last = ""  # the last check and its answer: quoted in the note, so that the next attempt starts elsewhere
-    for _ in range(MAX_REPLIES):
+    last = ""  # the last call and its answer: quoted in the note, so that the next attempt starts elsewhere
+    rid, returned = None, False  # the request of the last call; whether a proposal already went back to the model
+    for left in reversed(range(MAX_REPLIES)):
         reply = await client.chat(
             model=model,
             messages=messages,
-            tools=prompt.TOOLS,
+            tools=prompt.TOOLS if left else prompt.TOOLS[-1:],  # the last reply can only be the proposal
             think=False,  # thinking: right answers too, but 116 s instead of 9 s per attempt (qwen3:8b, 05-12)
             options={"num_ctx": NUM_CTX, "temperature": 0},
         )
         if (reply.prompt_eval_count or 0) >= NUM_CTX - ROOM:
             raise ModelDown(f"the queue does not fit the model's window of {NUM_CTX} tokens")
         if not reply.message.tool_calls:
-            raise Unusable(f"answered in words instead of calling propose: {(reply.message.content or '')[:200]!r}")
-        # only the calls: qwen3's template drops tool calls from an assistant turn that also has words
-        messages.append({"role": "assistant", "tool_calls": reply.message.tool_calls})
-        for call in reply.message.tool_calls:
-            name, args = call.function.name, dict(call.function.arguments)
-            if name == "propose":
+            raise _unusable(f"answered in words instead of calling propose: {(reply.message.content or '')[:200]!r}", rid)
+        call = reply.message.tool_calls[0]
+        # only the call: qwen3's template drops tool calls from an assistant turn that also has words
+        messages.append({"role": "assistant", "tool_calls": [call]})
+        name, args = call.function.name, dict(call.function.arguments)
+        rid = args["request_id"] if isinstance(args.get("request_id"), str) else rid
+        if name == "propose":
+            if not left or returned or (answer := _tool(db, "check", args)) == prompt.PASSED:
                 return args
+            returned = True
+            answer += f"\nfit says:\n{_tool(db, 'fit', args)}\nPropose one of these lines, or the same again to send it anyway."
+        else:
             answer = _tool(db, name, args)
-            messages.append({"role": "tool", "tool_name": name, "content": answer})
-            last = f"; the last check was {prompt.line(args)}: {answer}"
-    raise Unusable(f"no proposal after {MAX_REPLIES} replies{last}")
+        messages.append({"role": "tool", "tool_name": name, "content": answer})
+        last = f"; the last {name} was {prompt.line(args)}: {answer}"
+    raise _unusable(f"no proposal after {MAX_REPLIES} replies{last}", rid)
+
+
+def _unusable(text: str, request_id: str | None) -> Unusable:
+    error = Unusable(text)
+    error.request_id = request_id
+    return error
 
 
 def _tool(db, name: str, args: dict) -> str:
-    if name != "check":
-        return f"there is no tool {name!r}: call check or propose"
     try:
-        return prompt.check_text(state.check(db, shaped(args)))
+        if name == "fit":
+            if not all(isinstance(args.get(key), str) for key in ("request_id", "drone_id")):
+                raise Unusable("fit takes request_id and drone_id")
+            return prompt.fit_text(state.fit(db, args["request_id"], args["drone_id"]))
+        if name == "check":
+            return prompt.check_text(state.check(db, shaped(args)))
     except Unusable as error:  # an id that does not exist, a bad load: the model reads why and tries again
-        return f"cannot check: {error}"
+        return f"cannot {name}: {error}"
+    return f"there is no tool {name!r}: call fit, check or propose"

@@ -225,6 +225,19 @@ def test_two_unusable_proposals_in_a_row_fail_the_round(db, bad, said: str) -> N
     assert [kind for kind, _ in events(db, *ROUND)] == ["round_started", "round_ended"]
 
 
+def test_a_round_that_fails_on_a_queued_request_names_the_way_out(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    request(db, "R-2", TOWER, water_l=1)
+    operator, bad = Operator(), proposal(drone="D-9", tourniquet=1)
+    play(db, operator, bad, bad)
+    assert operator.said[-1].endswith("If R-1 keeps failing, /hold R-1 takes it out of the queue.")
+    assert dispatch.hold(db, "R-1") == "R-1 is on hold: /release R-1 puts it back in the queue."
+    assert [r["request_id"] for r in state.queue(db)] == ["R-2"]
+    unknown = proposal("R-9", tourniquet=1)
+    play(db, operator, unknown, unknown)
+    assert "/hold" not in operator.said[-1]  # not in the queue: a hold would change nothing
+
+
 def test_one_unusable_proposal_is_forgiven(db) -> None:
     request(db, "R-1", tourniquet=2)
     round = play(db, Operator("approve"), proposal(drone="D-9", tourniquet=2), proposal(tourniquet=2))
@@ -288,6 +301,7 @@ def test_outcome_delivered_closes_the_request(db) -> None:
         (dispatch.outcome, "F-9 lost", "unknown_flight"),
         (dispatch.outcome, "F-1 vanished", "bad_outcome"),
         (dispatch.release, "R-9", "unknown_request"),
+        (dispatch.hold, "R-9", "unknown_request"),
         (dispatch.drone, "D-1 ready", "no_change"),
         (dispatch.drone, "D-9 ready", "unknown_drone"),
         (dispatch.drone, "D-1 lost", "bad_status"),
@@ -300,7 +314,7 @@ def test_the_stores_refusal_reaches_the_caller(db, command, arg: str, reason: st
     assert refusal.value.reason == reason
 
 
-@pytest.mark.parametrize(("command", "arg"), [(dispatch.outcome, "F-1"), (dispatch.release, ""), (dispatch.drone, "D-1")])
+@pytest.mark.parametrize(("command", "arg"), [(dispatch.outcome, "F-1"), (dispatch.release, ""), (dispatch.hold, ""), (dispatch.drone, "D-1")])
 def test_a_command_without_its_arguments_shows_the_usage(db, command, arg: str) -> None:
     assert command(db, arg).startswith("Usage: /")
 

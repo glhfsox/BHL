@@ -15,6 +15,8 @@ class Unusable(ValueError):
     """A proposal that cannot be checked: an unknown id, a load that is not {sku: whole number above zero}, …
     The model's mistake, told back to it. Any other error is a bug or a knowledge-base problem."""
 
+    request_id: str | None = None  # the request the model was working on, when known: the operator can /hold it
+
 
 class ModelDown(Exception):
     """The model could not be asked: Ollama not running, an HTTP error, too slow, or the snapshot did not fit."""
@@ -50,6 +52,25 @@ def distance(x_km: float, y_km: float, params: dict) -> float:
 def cargo_kg(load: dict, items: dict) -> float:
     """Weight of {sku: qty}; items: rows by sku. Rounded to grams so that 3 × 0.1 kg fits a 0.3 kg limit."""
     return round(sum(qty * items[sku]["unit_weight_kg"] for sku, qty in load.items()), 3)
+
+
+def fit_load(items: list, room_kg: float, stock: dict) -> dict:
+    """The load {sku: qty} that fits room_kg: the level with the most points first, then the next with what is left.
+
+    items: rows with sku, points, unit_weight_kg, still_needed; stock: on hand by sku. Items of one level take one
+    unit each in turn, the lighter first, so none of them is left out. Counted in grams, like cargo_kg.
+    """
+    room, load = round(room_kg * 1000), {}
+    for points in sorted({i["points"] for i in items}, reverse=True):
+        level = sorted((i for i in items if i["points"] == points), key=lambda i: (i["unit_weight_kg"], i["sku"]))
+        added = True
+        while added:
+            added = False
+            for i in level:
+                sku, grams = i["sku"], round(i["unit_weight_kg"] * 1000)
+                if load.get(sku, 0) < min(i["still_needed"], stock.get(sku, 0)) and grams <= room:
+                    load[sku], room, added = load.get(sku, 0) + 1, room - grams, True
+    return load
 
 
 def fiber_km(distance_km: float, spool_type) -> float:

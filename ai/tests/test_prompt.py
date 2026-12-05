@@ -115,3 +115,14 @@ def test_check_text_names_only_what_failed(db) -> None:
         "stock FAILED (on hand: 0 spool-5km)",
         "need FAILED (still needed: 0 water_l)",
     ]
+
+
+def test_items_go_most_points_first(db) -> None:
+    request(db, "R-1", TOWER, ammo_556_box=1, tourniquet=1)
+    assert [i["sku"] for i in section(snapshot(db), "QUEUE")[0]["items"]] == ["tourniquet", "ammo_556_box"]
+
+
+def test_fit_text_says_when_nothing_fits() -> None:
+    row = {"request_id": "R-1", "drone_id": "D-1", "spool_type_id": "spool-10km", "load": {}, "left": {"water_l": 4},
+           "max_cargo_kg": 0.4, "result": None}  # fmt: skip
+    assert prompt.fit_text([row]) == "R-1 with D-1 and spool-10km: nothing fits 0.4 kg"

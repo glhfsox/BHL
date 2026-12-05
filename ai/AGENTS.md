@@ -18,6 +18,7 @@ Local agents. Owners: glhfsox (dispatch agent, operator flow), oshuptar (intake 
 |---|---|
 | `/next` | one round: up to three proposals, each shown as a card with five options (Approve, Skip for now, Drone unavailable, Hold request, Other reason…). After "Other reason…" the next message is the reason |
 | `/outcome` | lists flights not finished yet; `/outcome F-7 delivered\|lost\|returned [cause]` reports one as the operator |
+| `/hold R-12` | takes a request out of the queue without a card, e.g. one the model keeps failing on (the failed round names it) |
 | `/release R-12` | puts a held or skipped request back in the queue |
 | `/drone D-3 ready\|maintenance [reason]` | brings a drone back or takes it out |
 | `/cancel` | drops the round that waits for a reason |
@@ -30,9 +31,9 @@ When a flight ends or goes overdue, the operator's next command first shows its 
 
 Events the agent writes: [contracts/ai/events.md](../contracts/ai/events.md). Code: `agent/dispatch.py` (the round and the commands, no ACP), `agent/card.py` (card text), `agent/state.py` (reads), `agent/numbers.py` (score and flight checks, pure), `agent/round.py` (state machine), `agent/prompt.py` (what the model reads: rules, snapshot, check text), `agent/model.py` (the Ollama tool loop).
 
-`/next` asks the model: Ollama at `OLLAMA_HOST`, model `OLLAMA_MODEL` (default `qwen3:8b`), window 40960 tokens, thinking off. Each attempt is a new conversation with a fresh snapshot; the model may call `check` and must end with `propose`. Without Ollama the round ends with "the model did not answer". For tests, `DISPATCH_SCRIPT` (a JSON list of `{"request_id", "drone_id", "spool_type_id", "items": {sku: quantity}}`) replaces the model; each `/next` reads it again and takes them in order.
+`/next` asks the model: Ollama at `OLLAMA_HOST`, model `OLLAMA_MODEL` (default `qwen3:8b`), window 6144 tokens per request, thinking off (the queue fits while it has about 14 requests; start Ollama with `OLLAMA_NUM_PARALLEL=4` so that `/next` does not wait for intake: four such windows take 8.6 GB). Each attempt is a new conversation with a fresh snapshot, six replies at most. The model calls `fit` (code answers, per spool type, the load of a request that fits a drone: the most points first, items of one level a unit each in turn, and that flight's checks), may call `check` on a load it changed, and must end with `propose`; the sixth reply can only be `propose`. A proposal with a failed check goes back to the model once; proposed again, the operator sees it as it is. Without Ollama the round ends with "the model did not answer". For tests, `DISPATCH_SCRIPT` (a JSON list of `{"request_id", "drone_id", "spool_type_id", "items": {sku: quantity}}`) replaces the model; each `/next` reads it again and takes them in order.
 
-Live model check, by hand (needs Ollama, not in `check.sh`): `uv run python -m eval.run` plays five situations on fresh databases through the real round, prints PASS/FAIL with seconds, and unloads the model at the end.
+Live model check, by hand (needs Ollama, not in `check.sh`): `uv run python -m eval.run` plays seven situations on fresh databases through the real round, four rounds at a time, prints PASS/FAIL with seconds (`uv run python -m eval.run 5` plays each five times: the answers differ between runs; `uv run python -m eval.run 5 heavy` only the situations with that word), and unloads the model at the end.
 
 ## Try it by hand
 

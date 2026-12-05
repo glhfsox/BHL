@@ -31,6 +31,7 @@ from .round import State
 COMMANDS = {
     "next": "Propose the next delivery: up to three proposals, you approve or reject each",
     "outcome": "List unfinished flights, or report one: /outcome F-7 delivered|lost|returned [cause]",
+    "hold": "Take a request out of the queue: /hold R-12",
     "release": "Put a held or skipped request back in the queue: /release R-12",
     "drone": "Bring a drone back or take it out: /drone D-3 ready|maintenance [reason]",
     "cancel": "Drop the round that waits for your reason",
@@ -161,6 +162,8 @@ class DispatchAgent(Agent):
             return self._after(session_id, round, compose)
         elif command == "/outcome":
             await say(dispatch.outcome(db, arg))
+        elif command == "/hold":
+            await say(dispatch.hold(db, arg))
         elif command == "/release":
             await say(dispatch.release(db, arg))
         elif command == "/drone":

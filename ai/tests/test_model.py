@@ -45,8 +45,8 @@ def test_check_then_propose(db) -> None:
     fake = Fake(reply(call("check", first)), reply(call("propose", final)))
     assert compose(db, fake) == final
     sent = fake.requests[0]
-    assert sent["think"] is False and sent["options"] == {"num_ctx": 40960, "temperature": 0}
-    assert [t["function"]["name"] for t in sent["tools"]] == ["check", "propose"]
+    assert sent["think"] is False and sent["options"] == {"num_ctx": 6144, "temperature": 0}
+    assert [t["function"]["name"] for t in sent["tools"]] == ["fit", "check", "propose"]
     assert sent["messages"][1]["content"].startswith("The store as it is now.")
     answer = fake.requests[1]["messages"][-1]
     assert answer["role"] == "tool" and answer["content"] == "stock FAILED (on hand: 0 spool-5km)"
@@ -67,6 +67,51 @@ def test_a_check_with_an_unknown_id_is_answered_not_raised(db) -> None:
     fake = Fake(reply(call("check", proposal(drone="D-9", tourniquet=2))), reply(call("propose", proposal(tourniquet=2))))
     compose(db, fake)
     assert fake.requests[1]["messages"][-1]["content"] == "cannot check: unknown drone 'D-9'"
+
+
+def test_fit_answers_the_load_per_spool_type(db) -> None:
+    request(db, "R-1", TOWER, water_l=8)
+    pair = {"request_id": "R-1", "drone_id": "D-1"}
+    final = proposal(water_l=2)
+    fake = Fake(reply(call("fit", pair)), reply(call("fit", pair | {"drone_id": "D-9"})), reply(call("propose", final)))
+    assert compose(db, fake) == final
+    line = 'R-1 with D-1 and spool-10km: all checks passed; load {"water_l":2} = 2 of 2.1 kg; left behind {"water_l":6}'
+    assert fake.requests[1]["messages"][-1]["content"] == line
+    assert fake.requests[2]["messages"][-1]["content"] == "cannot fit: unknown drone 'D-9'"
+
+
+def test_a_proposal_with_a_failed_check_goes_back_to_the_model_once(db) -> None:
+    request(db, "R-1", TOWER, water_l=8)
+    heavy = proposal(water_l=8)
+    fake = Fake(reply(call("propose", heavy)), reply(call("propose", heavy)))
+    assert compose(db, fake) == heavy  # the second time the operator sees it, with the failed check on the card
+    answer = fake.requests[1]["messages"][-1]["content"]
+    assert answer == (
+        "weight 8.9 of 3 kg FAILED\nfit says:\n"
+        'R-1 with D-1 and spool-10km: all checks passed; load {"water_l":2} = 2 of 2.1 kg; left behind {"water_l":6}\n'
+        "Propose one of these lines, or the same again to send it anyway."
+    )
+
+
+def test_only_the_first_call_of_a_reply_is_carried_out(db) -> None:
+    request(db, "R-1", TOWER, water_l=8)
+    pair = {"request_id": "R-1", "drone_id": "D-1"}
+    fake = Fake(reply(call("fit", pair), call("propose", proposal(water_l=8))), reply(call("propose", proposal(water_l=2))))
+    assert compose(db, fake) == proposal(water_l=2)  # the proposal sent with fit could not have read its answer
+    turn = fake.requests[1]["messages"][2]
+    assert [c.function.name for c in turn["tool_calls"]] == ["fit"]
+
+
+def test_the_last_reply_can_only_be_the_proposal(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    fake = Fake(*[reply(call("check", proposal(tourniquet=1)))] * model.MAX_REPLIES)
+    with pytest.raises(Unusable) as error:
+        compose(db, fake)
+    assert [[t["function"]["name"] for t in sent["tools"]] for sent in fake.requests[-2:]] == [
+        ["fit", "check", "propose"],
+        ["propose"],
+    ]
+    assert error.value.request_id == "R-1"  # dispatch tells the operator which request to /hold
 
 
 def test_an_empty_queue_does_not_ask_the_model(db) -> None:
@@ -103,7 +148,7 @@ def test_no_proposal_is_the_models_mistake(db, replies: list, message: str) -> N
     [
         (ConnectionError("Failed to connect to Ollama"), "Failed to connect to Ollama"),
         (ResponseError("model 'qwen3:8b' not found", 404), "not found"),
-        (reply(call("propose", proposal(tourniquet=2)), tokens=40960), "does not fit the model's window"),
+        (reply(call("propose", proposal(tourniquet=2)), tokens=model.NUM_CTX - model.ROOM), "does not fit the model's window"),
     ],
 )
 def test_a_model_that_cannot_be_asked_is_model_down(db, answer, message: str) -> None:

@@ -7,7 +7,7 @@ Plain SQL on the shared SQLite file (contracts/data/store.md, knowledge-base.md)
 import json
 from datetime import UTC, datetime, timedelta
 
-from .numbers import KBError, Unusable, distance, flight_checks, rule, score
+from .numbers import KBError, Unusable, distance, fit_load, flight_checks, rule, score
 
 SKIP_MINUTES = 10  # "Skip for now" hides a request this long, or until intake changes it
 
@@ -189,6 +189,31 @@ def _one(db, sql: str, key: str, what: str):
     if row is None:
         raise Unusable(f"unknown {what} {key!r}")
     return row
+
+
+def fit(db, request_id: str, drone_id: str) -> list[dict]:
+    """Per spool type, lightest first (the most room for the load; then shortest): the load of this request that fits this drone (numbers.fit_load), what stays
+    behind and that flight's checks: [{request_id, drone_id, spool_type_id, load, left, max_cargo_kg, result}]. result is check() of the
+    load, None when nothing fits. Unusable: an unknown id, a request without a place.
+    """
+    wanted = request(db, request_id)
+    if wanted["x_km"] is None:
+        raise Unusable(f"request {request_id!r} has no location")
+    drone = _one(
+        db, "SELECT t.* FROM fleet f JOIN drone_types t ON t.type_id = f.type_id WHERE f.drone_id = ?", drone_id, "drone"
+    )
+    supplies = stock(db)
+    on_hand = {i["sku"]: i["on_hand"] for i in supplies["items"]}
+    items = [i for i in wanted["items"] if i["still_needed"]]
+    rows = []
+    for spool in sorted(supplies["spools"], key=lambda s: (s["weight_kg"], s["length_km"])):
+        room = round(drone["payload_kg"] - spool["weight_kg"], 3)
+        load = fit_load(items, room, on_hand)
+        left = {i["sku"]: i["still_needed"] - load.get(i["sku"], 0) for i in items if i["still_needed"] > load.get(i["sku"], 0)}
+        flight = {"request_id": request_id, "drone_id": drone_id, "spool_type_id": spool["type_id"], "items": load}
+        rows.append({**flight, "load": load, "left": left, "max_cargo_kg": room,
+                     "result": check(db, flight) if load else None})  # fmt: skip
+    return rows
 
 
 def check(db, proposal: dict) -> dict:

@@ -25,7 +25,7 @@ One `/next` of the operator is a **round**: up to three proposals, each approved
 
 The agent also holds requests through the store: on every operator command, each request that is not closed and whose place (the same `x_km`, `y_km`) has reached the knowledge base's `loss_limit` of lost flights gets `request_held` with `reason` `agent: <n> flights lost to this place`, unless a `request_released` for it came after the last loss there. `/release` is the operator's explicit retry; a further loss holds it again.
 
-The operator's commands write store events, and one of ours: `/outcome F-7 lost fiber_break` → `flight_report` (source `operator`), `/release R-12` → `request_released` when it is held, else `skip_cleared` when it is skipped (neither: nothing is written), `/drone D-3 ready` → `drone_ready` / `drone_unavailable`.
+The operator's commands write store events, and one of ours: `/outcome F-7 lost fiber_break` → `flight_report` (source `operator`), `/hold R-12` → `request_held` (reason `operator: hold`), `/release R-12` → `request_released` when it is held, else `skip_cleared` when it is skipped (neither: nothing is written), `/drone D-3 ready` → `drone_ready` / `drone_unavailable`.
 
 ## Example: one round, first proposal rejected, second approved
 
