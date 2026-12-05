@@ -30,7 +30,7 @@ _SKIPPED = """EXISTS (SELECT 1 FROM events e
                          AND json_extract(e.payload, '$.reason_tag') = 'skip'
                          AND e.at > ?
                          AND NOT EXISTS (SELECT 1 FROM events u  -- by id: times tie within a second
-                                          WHERE u.request_id = r.id AND u.type IN ('request_updated', 'skip_cleared')
+                                          WHERE u.request_id = r.id AND u.type IN ('request_updated', 'request_released', 'skip_cleared')
                                             AND u.id > e.id))"""
 
 

@@ -291,6 +291,14 @@ def test_release_brings_back_a_skipped_request(db) -> None:
     assert dispatch.release(db, "R-1") == "R-1 is neither held nor skipped: nothing to release."
 
 
+def test_release_of_a_held_request_also_ends_its_skip(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    play(db, Operator("skip", "hold"), proposal(tourniquet=2), proposal(drone="D-2", tourniquet=2))
+    assert state.request(db, "R-1")["held"] and state.skipped(db, "R-1")
+    assert dispatch.release(db, "R-1") == "R-1 is back in the queue."
+    assert [r["request_id"] for r in state.queue(db)] == ["R-1"]
+
+
 def test_a_model_that_cannot_be_asked_ends_the_round_as_failed(db) -> None:
     from agent.numbers import ModelDown
 
