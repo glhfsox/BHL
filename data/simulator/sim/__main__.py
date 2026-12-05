@@ -10,7 +10,7 @@ from sim.scenario import load_scenario, run_scenario, check_expect
 from sim.io import read_flights, JsonlEmitter
 from sim.clock import RealClock
 from sim.engine import Simulator
-from sim.policies import RandomPolicy
+from sim.policies import RandomPolicy, ScriptedPolicy
 
 
 def cmd_scenario(args):
@@ -119,6 +119,38 @@ def cmd_run(args):
         pass
 
 
+def cmd_sqlite(args):
+    """Fly approved flights from the shared store and write their status back."""
+    from sim.sqlite_io import StoreEmitter, run_sqlite, store  # only this mode needs data/store
+
+    weights = causes = None
+    if args.weights:
+        with open(args.weights) as f:
+            data = json.load(f)
+        weights, causes = data.get("weights"), data.get("causes")
+    policy = RandomPolicy(seed=args.seed, weights=weights, causes=causes)
+    if args.outcomes:
+        with open(args.outcomes) as f:
+            rules = json.load(f).get("outcomes", [])
+        policy = ScriptedPolicy(rules, fallback=policy)  # unmatched flights: random
+
+    db = store.connect(args.db)  # None: BHL_DB_PATH or the store default
+    clock = RealClock(speed=args.speed)
+    sim = Simulator(policy=policy, clock=clock, emit=StoreEmitter(db, echo=args.echo))
+
+    running = True
+
+    def handle_sigint(sig, frame):
+        nonlocal running
+        running = False
+
+    signal.signal(signal.SIGINT, handle_sigint)
+    try:
+        run_sqlite(db, sim, clock, args.poll, lambda: not running, speed=args.speed)
+    finally:
+        db.close()
+
+
 def main():
     parser = argparse.ArgumentParser(prog="sim")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -135,6 +167,17 @@ def main():
     run_parser.add_argument("--speed", type=float, default=60.0, help="Sim minutes per real minute")
     run_parser.add_argument("--weights", type=str, default=None, help="JSON file with weights/causes")
     run_parser.set_defaults(func=cmd_run)
+
+    # sqlite command
+    sqlite_parser = subparsers.add_parser("sqlite", help="SQLite store mode")
+    sqlite_parser.add_argument("--db", type=str, default=None, help="Store file (default: BHL_DB_PATH or data/var/bhl.db)")
+    sqlite_parser.add_argument("--seed", type=int, default=None, help="Random seed")
+    sqlite_parser.add_argument("--speed", type=float, default=60.0, help="Sim minutes per real minute")
+    sqlite_parser.add_argument("--weights", type=str, default=None, help="JSON file with weights/causes")
+    sqlite_parser.add_argument("--outcomes", type=str, default=None, help="Scenario JSON whose outcomes rules script the flights; others random")
+    sqlite_parser.add_argument("--poll", type=float, default=1.0, help="Poll interval in seconds")
+    sqlite_parser.add_argument("--echo", action="store_true", help="Echo events to stdout as JSONL")
+    sqlite_parser.set_defaults(func=cmd_sqlite)
 
     args = parser.parse_args()
     args.func(args)
