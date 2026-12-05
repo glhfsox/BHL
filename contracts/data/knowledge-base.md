@@ -1,6 +1,6 @@
 # Contract: knowledge base and item catalog — DRAFT
 
-> **Status: draft.** Owner: spdsslg (`data/`). Settled: the file format, the table names, the keys (`items.sku`, `drone_types.type_id`, `spool_types.type_id`, `kb_sections.id`), section ids, `source`, section hashes. Still open: the numbers, and the points at the end.
+> **Status: draft.** Owner: spdsslg (`data/`). Settled: the file format, the table names, the keys (`items.sku`, `drone_types.type_id`, `spool_types.type_id`, `kb_sections.id`), section ids, `source`, section history (SCD type 4). Still open: the numbers, and the points at the end.
 > Answers #31 (who owns the item catalog: spdsslg) and #32 (rules as data). Fits the store contract in [store.md](store.md).
 
 ## Idea
@@ -57,7 +57,7 @@ casualty_cap    = { value = 50, unit = "points" }
 
 ## Tables
 
-Eight tables plus one search index. All are written only by the loader; everyone else reads.
+Nine tables plus one search index. All are written only by the loader; everyone else reads.
 
 ### `kb_sections` — rule text
 
@@ -68,17 +68,48 @@ CREATE TABLE kb_sections (
   slug      TEXT NOT NULL,     -- 'urgency-levels'
   title     TEXT NOT NULL,     -- 'Urgency levels'
   text      TEXT NOT NULL,     -- section text, toml block removed
+  version   INTEGER NOT NULL,  -- current version, see kb_section_versions
   hash      TEXT NOT NULL,     -- sha256 (first 12 hex) of the section's raw markdown, toml block included
-  loaded_at TEXT NOT NULL      -- ISO-8601 UTC of the load that last changed this row
+  loaded_at TEXT NOT NULL      -- ISO-8601 UTC of the load that created the current version
 );
 CREATE VIRTUAL TABLE kb_fts USING fts5(title, text, content = 'kb_sections', content_rowid = 'rowid');
 ```
 
-| id | file | slug | title | text | hash | loaded_at |
-|---|---|---|---|---|---|---|
-| kb/triage.md#urgency-levels | kb/triage.md | urgency-levels | Urgency levels | A request takes the level of its most urgent item... | 3f9a0c1d22be | 2026-12-05T16:40:00Z |
+| id | file | slug | title | text | version | hash | loaded_at |
+|---|---|---|---|---|---|---|---|
+| kb/triage.md#urgency-levels | kb/triage.md | urgency-levels | Urgency levels | A request takes the level of its most urgent item... | 1 | 3f9a0c1d22be | 2026-12-05T16:40:00Z |
 
-**Rule version (settled).** `hash` changes when the section's text or any of its numbers change, because the numbers live in its `toml` block. Whoever logs a score or a check records the section with its hash, e.g. `kb/triage.md#casualties@3f9a0c1d22be`, so an old proposal still shows which version of a rule it used; git keeps the old text. A version of the whole knowledge base, if needed, is a hash of all section hashes; nothing extra is stored.
+`kb_sections` holds only the current version, so its `id` stays unique and the other KB tables keep simple foreign keys to it.
+
+### `kb_section_versions` — every version ever loaded (SCD type 4)
+
+```sql
+CREATE TABLE kb_section_versions (
+  section_id TEXT    NOT NULL,  -- 'kb/triage.md#casualties' (no FK: history outlives a removed section)
+  version    INTEGER NOT NULL,  -- 1, 2, 3 … per section
+  hash       TEXT    NOT NULL,  -- how the loader sees that the section changed
+  title      TEXT    NOT NULL,
+  raw        TEXT    NOT NULL,  -- the section's full markdown, toml block with its numbers included
+  loaded_at  TEXT    NOT NULL,
+  PRIMARY KEY (section_id, version)
+);
+```
+
+| section_id | version | hash | title | raw | loaded_at |
+|---|---|---|---|---|---|
+| kb/triage.md#casualties | 1 | 3f9a0c1d22be | Casualties | Each wounded person adds points… `casualty_points = { value = 10 … }` | 2026-12-05T16:40:00Z |
+| kb/triage.md#casualties | 2 | b71e44a0c913 | Casualties | Each wounded person adds points… `casualty_points = { value = 15 … }` | 2026-12-05T18:02:00Z |
+
+**Rule version (settled).**
+- Append-only: the loader adds a row when a section's hash differs from its latest version, and never changes or deletes rows. All history is kept (no pruning; a section is about 0.5 KB).
+- The numbers live in the section's `toml` block, so changing any number makes a new version.
+- **Whoever logs a score or a check records `kb_ref` and `kb_version`** (two fields, e.g. `kb/triage.md#casualties`, `1`). `/why` then shows the exact text and numbers used:
+
+```sql
+SELECT title, raw FROM kb_section_versions WHERE section_id = ? AND version = ?;
+```
+
+- A new database starts every section at version 1; the audit log lives in the same file, so they stay consistent.
 
 `search_kb` (K2):
 ```sql
@@ -230,7 +261,7 @@ CREATE TABLE spool_types (
 | `flight_cargo` (store) | `sku` | `items.sku` |
 | `fleet` (store) | `type_id` | `drone_types.type_id` |
 | `spools`, `flights` (store) | `spool_type_id` | `spool_types.type_id` |
-| `events.payload` (store) | score terms and checks | `kb_sections.id` as text, no foreign key |
+| `events.payload` (store) | score terms and checks | `kb_ref` + `kb_version` → `kb_section_versions`, as values, no foreign key |
 
 ## Loader rules
 
@@ -238,6 +269,7 @@ CREATE TABLE spool_types (
 - Rows are updated in place by key, not deleted and re-inserted, so the store's foreign keys stay valid.
 - It refuses to remove an `sku` or type that the store still uses, and refuses a section id that disappeared but is still referenced.
 - It fails if: a `kb_ref` points to a missing section; an item points to a missing urgency level; two items share an alias; a `kb_params` row has both or neither value column.
+- It adds a `kb_section_versions` row for every new or changed section and updates `kb_sections.version`.
 - It rebuilds `kb_fts` at the end.
 
 ## Open points (not settled)
