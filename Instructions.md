@@ -19,20 +19,20 @@ python3 --version                            # 3.9+ is needed for the hooks
 | Claude, Codex | end of turn | `check.sh` of changed zones; red → the agent keeps fixing |
 | Claude, Codex | session start, then every 10 min | board: GitHub issues for your zones (`team.py post` / `board`); at start all open ones, then only new or updated; closes messages idle for 3 h |
 | CI | every PR | PR gate: `check.sh` of changed zones, "contracts/ → STATE.md", warnings about other zones |
-| CI | `gate` passed / PR approved | `pr-merger` agent (Sonnet, high effort) squash-merges a PR into `dev` or comments what blocks it; a PR into `main` only from `dev`, once staging deployed its head, as a merge commit |
+| CI | `gate` passed / PR approved | `pr-merger` agent (Sonnet, high effort) squash-merges a PR into `dev` or comments what blocks it; a PR into `main` only from `dev`, tested on staging, as a merge commit |
 
 ## Branches and releases
 - `dev` is the integration branch: feature branches start from it and PR back into it with `-B dev`, and the bot merges them. GitHub's default branch is `main`, so a PR without `-B` would target it; the hook blocks that.
-- Staging (`<name>-stg` services) always runs the newest `dev`: every merge into `dev` deploys it automatically. This is where the team tests the services together. Redeploy by hand: `gh workflow run deploy.yml --ref dev`.
-- `main` is production. Release when staging looks good:
-  1. Walk the demo path on the `-stg` URLs in a browser.
-  2. `gh pr create -B main -H dev` (fill in the template). The bot merges it with a merge commit (not squash, so `dev` and `main` don't diverge) once the gate is green and staging deployed the PR's head commit successfully; if that deploy is still running, the bot waits for it. PRs into `main` from any other branch are refused.
-  3. The merge deploys production. Tag it: `git tag v0.1 origin/main && git push origin v0.1`.
-  - `dev` keeps moving while you test: a merge into `dev` after you opened the release PR moves its head, and the bot then waits for staging to deploy the new head. Post on the board when you are testing staging, so teammates hold merges for a few minutes.
+- Staging (`<name>-stg` services) runs the services together between releases. It updates only on demand, so it doesn't restart under someone testing it: a PR into `dev` labelled `stg` (`gh pr create -B dev --label stg ...`) deploys `dev` to staging right after the bot merges it; or by hand: `gh workflow run deploy.yml --ref dev`.
+- `main` is production. Release from `dev` once staging has tested it:
+  1. `gh workflow run deploy.yml --ref dev` and post on the board that staging is under test, so teammates hold merges into `dev`; when the run is green, note its commit: `gh run list --workflow deploy.yml --branch dev --limit 1 --json headSha -q '.[0].headSha'`.
+  2. Walk the demo path on the `-stg` URLs in a browser.
+  3. `gh pr create -B main -H dev` with the line `Tested on staging: <sha>` in the body. The bot merges it with a merge commit (not squash, so `dev` and `main` don't diverge) only if that sha is the PR's head and staging ran it successfully; PRs into `main` from any other branch are refused. If `dev` moved after you tested, deploy and test again, then update the sha in the body.
+  4. The merge deploys production. Tag it: `git tag v0.1 origin/main && git push origin v0.1`.
 - A few hours before the demo, freeze `main`: only fixes, each through staging first.
 
 ## Deploy (Cloud Run)
-Every merge into `main` builds and deploys every service in [contracts/services.json](contracts/services.json) to Cloud Run (production); every merge into `dev` deploys the same services from `dev` as `<name>-stg` (staging) (`.github/workflows/deploy.yml`). All images are built and pushed before the first deploy, so a broken build changes nothing that runs; services then deploy in `services.json` order, so list callees before their callers. A failed deploy opens a board issue for all zones: until the next green deploy, services may run mixed versions. Re-run by hand: Actions → deploy → Run workflow on `main` or `dev` (GCP trusts no other branch). Don't press "Re-run" on an old run: it deploys that run's old commit over newer code.
+Every merge into `main` builds and deploys every service in [contracts/services.json](contracts/services.json) to Cloud Run (production); a staging deploy (see Branches and releases) deploys the same services from `dev` as `<name>-stg` (`.github/workflows/deploy.yml`). All images are built and pushed before the first deploy, so a broken build changes nothing that runs; services then deploy in `services.json` order, so list callees before their callers. A failed deploy opens a board issue for all zones: until the next green deploy, services may run mixed versions. Re-run by hand: Actions → deploy → Run workflow on `main` or `dev` (GCP trusts no other branch). Don't press "Re-run" on an old run: it deploys that run's old commit over newer code.
 
 A service is a folder with a `Dockerfile`. Rules that keep it deployable (and portable to Kubernetes later):
 - listen on `$PORT` (Cloud Run sets it, default 8080);
