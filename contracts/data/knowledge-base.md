@@ -53,11 +53,11 @@ casualty_cap    = { value = 50, unit = "points" }
 
 - A `toml` block is optional: a section can be text only.
 - `source` (text, settled) says where a value comes from: `"assumed"` for our own guess, or a reference such as `"manufacturer spec"`. It defaults to `"assumed"`.
-- Planned files: `triage.md` (urgency, casualties, waiting, how terms combine, tie-break), `catalog.md` (items), `fleet.md` (drone and spool types, distance), `operations.md` (loss limit, partial delivery, overdue).
+- Files: `triage.md` (urgency, unclear items, casualties, waiting, how terms combine, tie-break), `catalog.md` (items), `fleet.md` (grid and distance, drone and spool types), `operations.md` (loss limit, partial delivery, overdue).
 
 ## Tables
 
-Nine tables plus one search index. All are written only by the loader; everyone else reads.
+Ten tables (with `kb_migrations`) plus one search index. All are written only by the loader; everyone else reads.
 
 ### `kb_sections` — rule text
 
@@ -263,20 +263,29 @@ CREATE TABLE spool_types (
 | `spools`, `flights` (store) | `spool_type_id` | `spool_types.type_id` |
 | `events.payload` (store) | score terms and checks | `kb_ref` + `kb_version` → `kb_section_versions`, as values, no foreign key |
 
-## Loader rules
+## Loader rules (settled)
 
-- `python3 data/kb/load_kb.py` reads `data/kb/*.md` and writes everything in **one transaction**. It can be run again at any time.
-- Rows are updated in place by key, not deleted and re-inserted, so the store's foreign keys stay valid.
-- It refuses to remove an `sku` or type that the store still uses, and refuses a section id that disappeared but is still referenced.
-- It fails if: a `kb_ref` points to a missing section; an item points to a missing urgency level; two items share an alias; a `kb_params` row has both or neither value column.
-- It adds a `kb_section_versions` row for every new or changed section and updates `kb_sections.version`.
-- It rebuilds `kb_fts` at the end.
+```bash
+python3 data/kb/load_kb.py                 # BHL_DB_PATH, default data/var/bhl.db (relative paths from the repo root)
+python3 data/kb/load_kb.py --db /tmp/x.db  # another file
+```
+
+Run it before the store's `init` (the store's tables point to `items`, `inbox`, `drone_types`, `spool_types`). Every run, in **one transaction** (`BEGIN IMMEDIATE`); any error rolls back the whole run and nothing changes:
+
+1. **Schema migrations.** Applies the numbered schema steps not yet recorded in `kb_migrations(version, applied_at)`. Step 1 creates every table in this contract and in [inbox.md](inbox.md). A later step changes the tables of an existing file (e.g. `ALTER TABLE … ADD COLUMN`), so nobody has to delete `bhl.db`. Not `PRAGMA user_version`: the file is shared with the store.
+2. **Read and validate** `data/kb/*.md` in sorted file order (`README.md` excluded), all before writing anything. It fails on: a `##` heading without `{#slug}`; a duplicate section id; a `toml` block that does not parse, has an unknown table or field, or misses a required field; a duplicate key (`sku`, `type_id`, level id, param key); an item with an unknown urgency level; one alias for two items; a param that is not `{ value = number or text }`; a param the other zones read (the keys in the `kb_params` table above) missing.
+3. **Write only what changed.** A section whose hash is unchanged is not touched (`loaded_at` and `version` stay). A changed or new section gets a new `kb_section_versions` row and `kb_sections.version` + 1. Other rows are upserted by key; rows no longer in the files are deleted.
+4. **Refuse to remove what the store uses.** Deleting an `sku`, drone type or spool type that a store table still references fails with a message naming it.
+5. **Rebuild** `kb_fts`.
+
+So the result is deterministic: the same files give the same rows, and running twice in a row changes nothing. All history is kept (no pruning).
+
+From Python (stdlib only), with `data/kb` on `sys.path`: `import load_kb; load_kb.load(db_path)` returns a summary; `load_kb.search(conn, "bleeding wound")` runs `search_kb` with each word quoted.
 
 ## Open points (not settled)
 
-1. **Loader on re-run.** As written above under "Loader rules": update in place, refuse to remove what the store still uses, rebuild the search index. To be confirmed.
-2. **Drone and spool types are not linked.** Any spool fits any drone; the weight check (cargo + spool ≤ payload) decides per flight. A fit table only if a real drone cannot mount some spool. To be confirmed.
-3. **#40 rules.** Whether the knowledge base adds rules for scoring a `needs_clarification` request and for when waiting time starts. Not decided.
-4. **The numbers** are the starting guesses from #32 and are all `assumed`.
+1. **The numbers** are the starting guesses from #32 and are all `assumed`.
+
+Settled: no link between drone and spool types (any spool fits any drone; the weight check decides per flight). #40: sections `kb/triage.md#unclear-items` and `kb/triage.md#waiting` state that an item waiting for a quantity still scores through its urgency level, and that waiting time counts from the first message, not reset by a clarification or a split.
 
 Landmarks (#29) are in the store ([store.md](store.md)), not here.
