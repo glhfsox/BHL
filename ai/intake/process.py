@@ -6,19 +6,22 @@ caught here: the row stays `pending` and is tried again later (T8).
 """
 
 from intake import prompt
-from intake.extract import SCHEMA, Chat, ExtractionError, ollama_chat, parse
+from intake.extract import Chat, ExtractionError, ollama_chat, parse, shape
 from intake.validate import Draft, Failed, validate
 
 RETRIES = 2
 
 
-def process(text: str, aliases: dict[str, str], chat: Chat = ollama_chat, retries: int = RETRIES) -> Draft | Failed:
-    messages = prompt.messages(text, SCHEMA)
+def process(text: str, aliases: dict[str, str], chat: Chat = ollama_chat, retries: int = RETRIES,
+            variant: prompt.Variant = prompt.DEFAULT, catalog: dict[str, str] | None = None) -> Draft | Failed:
+    """`catalog` (sku → name) goes into the prompt when the variant lets the model pick the sku."""
+    model, schema = shape(variant)
+    messages = prompt.messages(text, schema, variant, catalog)
     result = Failed([])
     for _ in range(retries + 1):
-        reply = chat(messages, SCHEMA)
+        reply = chat(messages, schema)
         try:
-            result = validate(text, parse(reply), aliases)
+            result = validate(text, parse(reply, model), aliases, variant)
         except ExtractionError as err:
             result = Failed([f"the reply does not match the JSON schema: {err}"])
         if isinstance(result, Draft):

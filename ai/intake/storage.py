@@ -22,6 +22,11 @@ def pending(db: sqlite3.Connection) -> list[sqlite3.Row]:
     return db.execute("SELECT id, text, received_at FROM inbox WHERE status = 'pending' ORDER BY id").fetchall()
 
 
+def load_catalog(db: sqlite3.Connection) -> dict[str, str]:
+    """sku → name, from the knowledge base (`items`): the list the model picks a sku from."""
+    return {r["sku"]: r["name"] for r in db.execute("SELECT sku, name FROM items ORDER BY sku")}
+
+
 def load_aliases(db: sqlite3.Connection) -> dict[str, str]:
     """Lower-case alias → sku, from the knowledge base (contracts/data/knowledge-base.md#item_aliases)."""
     return {r["alias"]: r["sku"] for r in db.execute("SELECT alias, sku FROM item_aliases")}

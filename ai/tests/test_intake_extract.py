@@ -7,6 +7,9 @@ import pytest
 
 from agent.model import NUM_CTX
 from intake import extract as ex
+from intake.prompt import DEFAULT, Variant
+
+BASE = Variant()  # the T4b baseline: code maps names to skus, so replies carry no `sku`
 
 FIXTURES = json.loads((Path(__file__).parent / "fixtures" / "intake_messages.json").read_text())
 
@@ -22,19 +25,29 @@ def fake_chat(reply: str, calls: list | None = None):
 
 @pytest.mark.parametrize("case", FIXTURES, ids=[c["id"] for c in FIXTURES])
 def test_fixture_reply_parses(case):
-    result = ex.extract(case["text"], fake_chat(json.dumps(case["expected"])))
+    result = ex.extract(case["text"], fake_chat(json.dumps(case["expected"])), BASE)
     assert result.model_dump() == case["expected"]
 
 
 def test_model_sees_only_the_prompt_and_the_message():
     calls = []
     text = FIXTURES[0]["text"]
-    ex.extract(text, fake_chat(json.dumps(FIXTURES[0]["expected"]), calls))
+    ex.extract(text, fake_chat(json.dumps(FIXTURES[0]["expected"]), calls), BASE)
     [(messages, schema)] = calls
     assert [m["role"] for m in messages] == ["system", "user"]
     assert messages[1]["content"] == text
     assert schema == ex.SCHEMA
     assert json.dumps(ex.SCHEMA) in messages[0]["content"]  # the docs advise the schema in the prompt too
+
+
+def test_default_variant_asks_for_the_sku_with_the_catalog_and_examples():
+    calls = []
+    reply = {**FIXTURES[0]["expected"], "items": [{**i, "sku": None} for i in FIXTURES[0]["expected"]["items"]]}
+    ex.extract("hi", fake_chat(json.dumps(reply), calls), DEFAULT, {"tourniquet": "Tourniquet"})
+    [(messages, schema)] = calls
+    assert schema == ex.SKU_SCHEMA and json.dumps(schema) not in messages[0]["content"]
+    assert "tourniquet: Tourniquet" in messages[0]["content"]
+    assert len(messages) == 2 + 2 * DEFAULT.few_shot and messages[-1]["content"] == "hi"
 
 
 @pytest.mark.parametrize("reply", [
