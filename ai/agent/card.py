@@ -83,9 +83,15 @@ def card(request: dict, proposal: dict, result: dict, on_hand: dict, attempt: st
         send += "   (nothing of this request is still needed)"
     else:
         send += f"   (partial, left for later: {left})" if left else "   (all that is still needed)"
+    part = " (clear part)" if request["state"] == "needs_clarification" else ""  # approval splits it (#40)
     lines = [
-        f"NEXT DELIVERY   request {request['request_id']} → {sender}        attempt {attempt} · queue place {place}",
+        f"NEXT DELIVERY   request {request['request_id']}{part} → {sender}        attempt {attempt} · queue place {place}",
         f"Send:      {send}",
+        *(
+            f'Unclear:   {u["sku"]} "{plain(u["quote"])}" — ask the sender: {plain(u["question"])}'
+            "   [kb/triage.md#unclear-items]"
+            for u in request["unclear"]
+        ),
         f"With:      {proposal['drone_id']} · {proposal['spool_type_id']} · {result['distance_km']:g} km"
         + f" · cargo {result['cargo_kg']:g} kg",
     ]

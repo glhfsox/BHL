@@ -102,11 +102,15 @@ async def play(db, round: Round, compose, ask, say) -> None:
             title += f" — {len(bad)} checks FAILED: {', '.join(bad)}"
         choice, done = await ask(title)
         if choice == "approve":
-            flight = None
+            flight, waits = None, ""
+            flies = (db, rid, proposal["drone_id"], proposal["spool_type_id"], proposal["items"])
             try:
-                flight = store.approve_flight(
-                    db, rid, proposal["drone_id"], proposal["spool_type_id"], proposal["items"], payload=facts
-                )
+                # the state the card showed: an answer that came meanwhile is a refusal, and the model looks again
+                if request["state"] == "needs_clarification":
+                    split = store.split_and_approve(*flies, payload=facts)
+                    flight, waits = split["flight_id"], f" The unclear items wait in {split['new_request_id']}."
+                else:
+                    flight = store.approve_flight(*flies, payload=facts)
             except store.Refused as refusal:
                 payload = {**facts, "proposal": proposal, "refusal": refusal.reason, "detail": refusal.detail}
                 store.append_event(db, "proposal_refused", request_id=rid, payload=payload)
@@ -116,7 +120,7 @@ async def play(db, round: Round, compose, ask, say) -> None:
             finally:
                 await done(flight is not None)
             round.approve()
-            await say(f"Approved: flight {flight} created.")
+            await say(f"Approved: flight {flight} created.{waits}")
         elif choice in OPTIONS:
             round.reject(choice)
             if round.state is State.AWAITING_REASON:

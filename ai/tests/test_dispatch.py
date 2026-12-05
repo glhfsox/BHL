@@ -68,6 +68,38 @@ def test_approve_creates_the_flight_and_logs_the_round(db) -> None:
     assert log[3][1] == {"round_id": round.id, "state": "approved"}
 
 
+def test_approving_an_unclear_request_sends_its_clear_part_and_splits_off_the_rest(db) -> None:
+    request(db, "R-1", status="needs_clarification", unclear=("water_l",), tourniquet=6)
+    operator, start = Operator("approve"), dispatch.last_event(db)
+    round = play(db, operator, proposal(tourniquet=6))
+    assert round.state is State.APPROVED and flights(db) == [("F-1", "R-1", "D-1", "approved")]
+    assert "request R-1 (clear part) → Birch-2" in operator.said[0]
+    assert operator.said[-1] == "Approved: flight F-1 created. The unclear items wait in R-1.1."
+    statuses = dict(db.execute("SELECT id, status FROM requests").fetchall())
+    assert statuses == {"R-1": "open", "R-1.1": "needs_clarification"}
+    assert state.request(db, "R-1.1")["unclear"][0]["sku"] == "water_l" and state.request(db, "R-1")["unclear"] == []
+    kinds = [(e["type"], e["request_id"]) for e in store.events_after(db, start)]
+    assert kinds == [("round_started", None), ("proposal_made", "R-1"), ("request_created", "R-1.1"),
+                     ("request_split", "R-1"), ("proposal_approved", "R-1"), ("round_ended", None)]  # fmt: skip
+
+
+def test_an_unclear_request_answered_while_the_card_is_open_is_a_refusal(db) -> None:
+    request(db, "R-1", status="needs_clarification", unclear=("water_l",), tourniquet=6)
+
+    def answered() -> str:  # the sender says how much water: intake opens the request
+        items = [{"sku": "tourniquet", "requested": 6, "quote": "q"}, {"sku": "water_l", "requested": 1, "quote": "q"}]
+        store.save_request(db, {"id": "R-1", "status": "open", "items": items, "unclear_items": []})
+        return "approve"
+
+    operator = Operator(answered, "approve")
+    round = play(db, operator, proposal(tourniquet=6), proposal(tourniquet=6, water_l=1))
+    refused = events(db, "proposal_refused")[0][1]
+    assert (refused["refusal"], refused["attempt"]) == ("not_needs_clarification", 1)
+    assert "The store refused this flight (not_needs_clarification" in operator.said[1]
+    assert round.state is State.APPROVED and operator.said[-1] == "Approved: flight F-1 created."
+    assert events(db, "request_split") == [] and flights(db) == [("F-1", "R-1", "D-1", "approved")]
+
+
 def test_skip_hides_the_request_and_the_next_proposal_is_attempt_two(db) -> None:
     request(db, "R-1", tourniquet=2)
     request(db, "R-2", TOWER, tourniquet=1)

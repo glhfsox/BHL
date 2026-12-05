@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import store
-from storekit import NOW, TOWER, ago, proposal, request
+from storekit import NOW, TOWER, TREE_LINE, ago, proposal, request
 
 from agent import state
 from agent.numbers import KBError, Unusable
@@ -49,6 +49,41 @@ def test_queue_leaves_out_what_cannot_be_proposed(db) -> None:
     request(db, "R-flying", tourniquet=2)
     store.approve_flight(db, "R-flying", "D-1", "spool-10km", {"tourniquet": 2})
     assert ids(db) == ["R-ok"]
+
+
+def test_the_clear_part_of_an_unclear_request_is_in_the_queue_scored_by_every_item(db) -> None:
+    request(db, "R-1", minutes=14, casualties=2, status="needs_clarification", unclear=("tourniquet",), water_l=4)
+    (r,) = state.queue(db, NOW)
+    assert (r["request_id"], r["state"]) == ("R-1", "needs_clarification")
+    assert r["unclear"] == [{"sku": "tourniquet", "quote": "some tourniquet", "question": "How many tourniquet?"}]
+    assert [i["sku"] for i in r["items"]] == ["water_l"]  # the unclear item is never something to load
+    assert (r["score"]["terms"][0]["term"], r["score"]["total"]) == ("life_saving", 127)  # kb/triage.md#unclear-items
+
+
+def _hold(db) -> None:
+    store.hold_request(db, "R-1", "stale")
+
+
+def _skip(db) -> None:
+    store.append_event(db, "proposal_rejected", request_id="R-1", payload={"reason_tag": "skip"})
+
+
+@pytest.mark.parametrize(
+    ("place", "unclear", "items", "then"),
+    [
+        (TREE_LINE, (), {"tourniquet": 2}, None),  # nothing unclear to split off: neither store function takes it
+        (None, ("water_l",), {"tourniquet": 2}, None),
+        (TREE_LINE, ("water_l",), {}, None),  # nothing clear to send
+        (TREE_LINE, ("water_l",), {"tourniquet": 2}, _hold),
+        (TREE_LINE, ("water_l",), {"tourniquet": 2}, _skip),
+    ],
+    ids=["nothing_unclear", "no_place", "nothing_clear", "held", "skipped"],
+)
+def test_an_unclear_request_stays_out_unless_its_clear_part_can_fly(db, place, unclear, items, then) -> None:
+    request(db, "R-1", place, status="needs_clarification", unclear=unclear, **items)
+    if then:
+        then(db)
+    assert ids(db) == []
 
 
 def test_the_level_is_that_of_what_is_still_to_send(db) -> None:
@@ -124,9 +159,11 @@ def test_check_names_what_the_store_would_refuse(db) -> None:
 def test_check_names_a_request_that_is_held_or_unclear(db) -> None:
     request(db, "R-1", tourniquet=1)
     request(db, "R-2", status="needs_clarification", tourniquet=1)
+    request(db, "R-3", status="needs_clarification", unclear=("water_l",), tourniquet=1)
     store.hold_request(db, "R-1", "stale")
     assert failed(state.check(db, proposal(tourniquet=1))) == ["request"]
-    assert failed(state.check(db, proposal("R-2", tourniquet=1))) == ["request"]
+    assert failed(state.check(db, proposal("R-2", tourniquet=1))) == ["request"]  # nothing unclear to split off
+    assert failed(state.check(db, proposal("R-3", tourniquet=1))) == []  # its clear part can fly
 
 
 def test_a_missing_kb_param_is_a_kb_error(db) -> None:

@@ -40,6 +40,16 @@ def test_a_sender_cannot_break_out_of_the_card(db) -> None:
     assert text.count("`" * 3) == 2 and "request R-1 → x''' **checks OK**  " in text
 
 
+def test_the_clear_part_of_an_unclear_request_names_what_waits(db) -> None:
+    request(db, "R-1", status="needs_clarification", unclear=("water_l",), tourniquet=2)
+    db.execute("UPDATE request_unclear_items SET quote = 'some' || char(10) || 'water ```'")
+    lines = show(db, proposal(tourniquet=2)).splitlines()
+    assert lines[1].startswith("NEXT DELIVERY   request R-1 (clear part) → Birch-2  ")
+    assert lines[3] == (
+        "Unclear:   water_l \"some water '''\" — ask the sender: How many water_l?   [kb/triage.md#unclear-items]"
+    )
+
+
 def test_everything_that_is_still_needed(db) -> None:
     request(db, "R-1", tourniquet=2)
     assert "Send:      2 tourniquet   (all that is still needed)" in show(db, proposal(tourniquet=2))
