@@ -1,6 +1,6 @@
 import { Fragment, useState, type KeyboardEvent } from "react";
 
-import { FLIGHT_STATUS_COLOR, SectionTitle } from "./bits";
+import { FLIGHT_STATUS_COLOR, SectionTitle, linkClass } from "./bits";
 import { cn } from "@/lib/utils";
 import {
   FLIGHT_STATUS_LABEL,
@@ -40,7 +40,7 @@ function FlightReport({
   const needed = summarize(breakdown, "needed");
   const inFlight = summarize(breakdown, "inFlight");
   return (
-    <div className="grid gap-4 border-b border-border bg-background px-3 py-3 md:grid-cols-2">
+    <div className="sticky left-0 grid w-[100cqw] gap-4 border-b border-border bg-background px-3 py-3 @3xl:grid-cols-2">
       <div>
         <SectionTitle>{flight.id} report</SectionTitle>
         {flight.reportText ? (
@@ -123,7 +123,7 @@ export function RecordsTabs({
 }: {
   snapshot: Snapshot;
   request: ResupplyRequest;
-  tab: RecordsTab;
+  tab: RecordsTab | null;
   openFlightId: string;
   onTab: (tab: RecordsTab) => void;
   onToggleFlight: (flightId: string) => void;
@@ -143,7 +143,7 @@ export function RecordsTabs({
   const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
     event.preventDefault();
-    const next: RecordsTab = tab === "flights" ? "audit" : "flights";
+    const next: RecordsTab = tab === "audit" ? "flights" : "audit";
     onTab(next);
     document.getElementById(`tab-${next}`)?.focus();
   };
@@ -161,22 +161,22 @@ export function RecordsTabs({
     >
       <div className="flex flex-wrap items-center gap-x-3 border-b border-border px-3">
         <div role="tablist" aria-label="Records for the selected request" className="flex">
-          {tabs.map((item) => (
+          {tabs.map((item, index) => (
             <button
               key={item.value}
               id={`tab-${item.value}`}
               type="button"
               role="tab"
               aria-selected={tab === item.value}
-              aria-controls={`panel-${item.value}`}
-              tabIndex={tab === item.value ? 0 : -1}
+              aria-controls={tab === item.value ? `panel-${item.value}` : undefined}
+              tabIndex={tab === item.value || (tab === null && index === 0) ? 0 : -1}
               onClick={() => onTab(item.value)}
               onKeyDown={onTabKey}
               className={cn(
-                "font-display -mb-px flex h-12 items-center gap-1.5 border-b-2 px-3 text-base font-bold focus-visible:-outline-offset-2",
+                "font-display -mb-px flex h-12 items-center gap-1.5 border-b-4 px-3 text-base focus-visible:-outline-offset-2",
                 tab === item.value
-                  ? "border-primary text-primary"
-                  : "border-transparent text-muted-foreground hover:text-foreground",
+                  ? "border-primary font-bold text-primary"
+                  : "border-transparent font-medium text-foreground/70 underline-offset-4 hover:text-foreground hover:underline",
               )}
             >
               {item.label}
@@ -187,12 +187,19 @@ export function RecordsTabs({
         <span className="ml-auto text-[12px] text-muted-foreground">{request.id}</span>
       </div>
 
-      {tab === "flights" ? (
+      {tab === null ? (
+        <p className="px-3 py-4 text-muted-foreground">Pick Flights or Audit to see records.</p>
+      ) : tab === "flights" ? (
         <div id="panel-flights" role="tabpanel" aria-labelledby="tab-flights">
           {flights.length === 0 ? (
             <p className="px-3 py-4 text-muted-foreground">No flights for {request.id}.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div
+              role="region"
+              aria-label="Flight records table"
+              tabIndex={0}
+              className="@container relative overflow-x-auto focus-visible:-outline-offset-2"
+            >
               <table
                 aria-label={`Flights for ${request.id}`}
                 className="w-full min-w-[790px] border-collapse text-left"
@@ -223,7 +230,17 @@ export function RecordsTabs({
                             open && "bg-primary/10",
                           )}
                         >
-                          <td className="font-semibold">{flight.id}</td>
+                          <td>
+                            <button
+                              type="button"
+                              aria-expanded={open}
+                              aria-label={`${open ? "Close" : "Open"} ${flight.id} report`}
+                              onClick={() => onToggleFlight(flight.id)}
+                              className={cn(linkClass, "text-[14px]")}
+                            >
+                              {flight.id}
+                            </button>
+                          </td>
                           <td
                             className={cn(
                               "font-medium whitespace-nowrap",
@@ -252,7 +269,7 @@ export function RecordsTabs({
                               aria-expanded={open}
                               aria-label={`${open ? "Close" : "Open"} ${flight.id} report`}
                               onClick={() => onToggleFlight(flight.id)}
-                              className="h-6 rounded-[3px] border border-border px-2 text-[12px] whitespace-nowrap text-primary hover:bg-accent"
+                              className={cn(linkClass, "h-6 whitespace-nowrap")}
                             >
                               {open ? "Close report" : "Open report"}
                             </button>
@@ -296,7 +313,10 @@ export function RecordsTabs({
                       aria-expanded={open}
                       aria-label={`${open ? "Hide" : "Show"} details for ${formatTimeSec(event.at)} ${KIND_LABEL[event.kind]}`}
                       onClick={() => toggleEvent(event.id)}
-                      className="col-start-3 row-start-1 h-6 rounded-[3px] border border-border px-2 text-[12px] text-primary hover:bg-accent md:col-start-auto md:row-start-auto"
+                      className={cn(
+                        linkClass,
+                        "col-start-3 row-start-1 h-6 md:col-start-auto md:row-start-auto",
+                      )}
                     >
                       {open ? "Hide" : "Details"}
                     </button>

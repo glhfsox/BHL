@@ -81,14 +81,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "BHL Resupply Monitor" },
+      { title: "ELEOS" },
       {
         name: "description",
         content:
           "Read-only dashboard for an offline resupply agent: what still needs supplies, which deliveries need attention, and the evidence behind it.",
       },
-      { name: "author", content: "Lovable" },
-      { property: "og:title", content: "BHL Resupply Monitor" },
+      { property: "og:title", content: "ELEOS" },
       {
         property: "og:description",
         content:
@@ -96,14 +95,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:site", content: "@Lovable" },
     ],
     links: [
       {
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "icon", href: "/eleos.png", type: "image/png" },
     ],
   }),
   shellComponent: RootShell,

@@ -1,7 +1,9 @@
-// The dashboard reads through SnapshotSource only. To connect the agent's shared local
-// SQLite store later, add another read-only implementation here and return it from
-// getSnapshotSource; nothing else needs to change.
+// The dashboard reads through SnapshotSource only, and only on the server (loadSnapshot),
+// so a source may read the local SQLite file. To connect the agent's shared store later,
+// add another read-only implementation here and return it from getSnapshotSource;
+// nothing else needs to change.
 import { queryOptions } from "@tanstack/react-query";
+import { createServerFn } from "@tanstack/react-start";
 
 import { STALE_LAST_ATTEMPT_AT, fixtureSnapshot } from "./fixture";
 import type { SnapshotResult } from "./types";
@@ -40,9 +42,14 @@ export function getSnapshotSource(state: DemoState): SnapshotSource {
   return createFixtureSource(state);
 }
 
+const loadSnapshot = createServerFn({ method: "GET" })
+  .inputValidator((value: string) => toDemoState(value))
+  .handler(({ data }) => getSnapshotSource(data).load());
+
 export const snapshotQueryOptions = (state: DemoState) =>
   queryOptions({
     queryKey: ["snapshot", state],
-    queryFn: () => getSnapshotSource(state).load(),
+    queryFn: () => loadSnapshot({ data: state }),
     refetchInterval: REFRESH_TARGET_MS,
+    staleTime: REFRESH_TARGET_MS,
   });

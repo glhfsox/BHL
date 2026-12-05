@@ -22,3 +22,7 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+## Notes
+
+- All times on the dashboard are UTC, shown without a `Z` suffix. They are cut from the ISO strings in `src/monitor/derive.ts` (`formatTime`, `formatTimeSec`, `formatDateTime`), not converted to the machine's local time zone.

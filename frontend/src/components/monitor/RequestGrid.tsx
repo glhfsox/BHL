@@ -258,7 +258,9 @@ export function RequestGrid({
                       )}
                     >
                       <StatusGlyph status={request.status} />
-                      <span className="font-medium">{request.id}</span>
+                      <span className="text-[13px] font-semibold underline decoration-foreground/40 underline-offset-2">
+                        {request.id}
+                      </span>
                       <span>{request.sender}</span>
                       <span className="ml-auto whitespace-nowrap text-warning">
                         Unconfirmed location

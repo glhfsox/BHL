@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import {
   FLIGHT_STATUS_COLOR,
   PanelHeader,
+  linkClass,
   SectionTitle,
   StatusGlyph,
   statusTextClass,
@@ -75,22 +76,24 @@ export function RequestDetails({
     >
       <PanelHeader title="Details" />
       <div className="min-h-0 flex-1 overflow-auto">
-        <div className="border-b border-border px-3 py-2.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h3 className="font-display text-[17px] font-bold">
-              {request.id} <span className="text-muted-foreground">/</span> {request.sender}
-            </h3>
-            <span
-              className={cn(
-                "flex items-center gap-1.5 font-medium",
-                statusTextClass(request.status, attention),
-              )}
-            >
-              <StatusGlyph status={request.status} attention={attention} />
-              {statusText(request, attention, true)}
-            </span>
-          </div>
-          <p className="mt-1 flex flex-wrap gap-x-3 text-[12px] text-muted-foreground">
+        {/* Fixed height and one line per row, so the sections below stay put between requests. */}
+        <div className="flex h-24 shrink-0 flex-col justify-center border-b border-border px-4 py-4">
+          <h3
+            title={`${request.id} / ${request.sender}`}
+            className="font-display truncate text-[17px] font-bold"
+          >
+            {request.id} <span className="text-muted-foreground">/</span> {request.sender}
+          </h3>
+          <span
+            className={cn(
+              "mt-1 flex min-w-0 items-center gap-1.5 truncate font-medium",
+              statusTextClass(request.status, attention),
+            )}
+          >
+            <StatusGlyph status={request.status} attention={attention} />
+            <span className="truncate">{statusText(request, attention, true)}</span>
+          </span>
+          <p className="mt-1 flex gap-x-3 truncate text-[12px] text-muted-foreground">
             <span>Received {formatTimeSec(request.receivedAt)}</span>
             {request.location ? (
               <span>{request.location.label}</span>
@@ -108,22 +111,31 @@ export function RequestDetails({
             <dt className="text-muted-foreground">In flight</dt>
             <dd className="font-semibold">{inFlight || "0"}</dd>
           </dl>
-          <p className="mt-1.5 text-[12px] text-muted-foreground">{request.stateNote}</p>
+          {/* Reserve two lines for the note and give rows a fixed height, so "View report" stays put. */}
+          <p className="mt-1.5 line-clamp-2 min-h-8 text-[12px] text-muted-foreground">
+            {request.stateNote}
+          </p>
           {flights.length > 0 && (
-            <ul className="mt-2 flex flex-col gap-1">
+            <ul className="mt-2 flex flex-col gap-1.5">
               {flights.map((flight) => (
                 <li key={flight.id}>
                   <button
                     type="button"
                     onClick={() => onOpenFlight(flight.id)}
-                    className="flex min-h-[26px] w-full flex-wrap items-center gap-x-2 rounded-[3px] border border-border px-2 py-0.5 text-left text-[12px] hover:bg-accent"
+                    className="group/flight flex h-10 w-full items-center gap-x-2 rounded-[3px] border border-border px-3 text-left text-[12px] hover:bg-accent"
                   >
-                    <span className="font-semibold">{flight.id}</span>
-                    <span className={FLIGHT_STATUS_COLOR[flight.status]}>
+                    <span className="shrink-0 text-[14px] font-semibold underline decoration-foreground/40 underline-offset-2 group-hover/flight:decoration-foreground">
+                      {flight.id}
+                    </span>
+                    <span className={cn("shrink-0", FLIGHT_STATUS_COLOR[flight.status])}>
                       {FLIGHT_STATUS_LABEL[flight.status]}
                     </span>
-                    <span className="text-muted-foreground">{flightSummary(request, flight)}</span>
-                    <span className="ml-auto text-primary">View report</span>
+                    <span className="min-w-0 truncate text-muted-foreground">
+                      {flightSummary(request, flight)}
+                    </span>
+                    <span className="ml-auto shrink-0 font-semibold whitespace-nowrap text-foreground underline decoration-foreground/40 underline-offset-2 group-hover/flight:decoration-foreground">
+                      View report
+                    </span>
                   </button>
                 </li>
               ))}

@@ -22,8 +22,9 @@ export function MonitorHeader({
   return (
     <header className="border-b border-border bg-primary text-primary-foreground">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-4 sm:px-6 sm:py-5">
-        <h1 className="font-display text-[clamp(1.5rem,4vw,2.25rem)] leading-tight font-bold tracking-tight">
-          BHL Resupply Monitor
+        <h1 className="font-display flex items-center gap-2.5 text-[clamp(1.5rem,4vw,2.25rem)] leading-tight font-bold tracking-tight">
+          <img src="/eleos.png" width={32} height={32} alt="" className="shrink-0" />
+          ELEOS
         </h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:ml-auto">
           <time dateTime={snapshot.takenAt} className="text-[12px] text-primary-foreground/75">

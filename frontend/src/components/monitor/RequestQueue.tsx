@@ -61,14 +61,18 @@ export function RequestQueue({
   useEffect(() => {
     const body = bodyRef.current;
     const row = body?.querySelector<HTMLElement>(`[data-request-id="${selectedId}"]`);
-    if (!body || !row) return;
-    const top = row.offsetTop;
-    if (top < body.scrollTop + 30) body.scrollTop = Math.max(0, top - 30);
-    else if (top + row.offsetHeight > body.scrollTop + body.clientHeight)
-      body.scrollTop = top + row.offsetHeight - body.clientHeight;
+    const header = body?.querySelector("thead");
+    if (!body || !row || !header) return;
+
+    const bounds = body.getBoundingClientRect();
+    const rowBounds = row.getBoundingClientRect();
+    const visibleTop = header.getBoundingClientRect().bottom;
+    const visibleBottom = bounds.top + body.clientTop + body.clientHeight;
+    if (rowBounds.top < visibleTop) body.scrollTop -= visibleTop - rowBounds.top;
+    else if (rowBounds.bottom > visibleBottom) body.scrollTop += rowBounds.bottom - visibleBottom;
     if (focusAfterSelect.current) {
       focusAfterSelect.current = false;
-      row.focus();
+      row.focus({ preventScroll: true });
     }
   }, [selectedId]);
 
@@ -111,14 +115,14 @@ export function RequestQueue({
           {visible.length} / {requests.length}
         </span>
       </PanelHeader>
-      <div className="flex shrink-0 flex-wrap gap-2 border-b border-border p-3">
+      <div className="grid shrink-0 grid-cols-1 gap-2 border-b border-border p-3 min-[360px]:grid-cols-[minmax(0,1fr)_auto]">
         <input
           type="search"
           aria-label="Search by request ID or sender"
           placeholder="Search requests"
           value={query}
           onChange={(event) => onQuery(event.target.value)}
-          className="h-11 min-w-32 flex-1 rounded-sm border border-input bg-card px-2 text-[13px] placeholder:text-muted-foreground sm:h-9"
+          className="h-11 min-w-0 rounded-sm border border-input bg-card px-2 text-[13px] placeholder:text-muted-foreground sm:h-9"
         />
         <select
           aria-label="Filter by status"
@@ -170,10 +174,14 @@ export function RequestQueue({
                       : "hover:bg-accent/60",
                   )}
                 >
-                  <td className="font-medium whitespace-nowrap">{request.id}</td>
-                  <td className="py-1 whitespace-nowrap">
+                  <td className="whitespace-nowrap">
+                    <span className="text-[14px] font-semibold underline decoration-foreground/40 underline-offset-2">
+                      {request.id}
+                    </span>
+                  </td>
+                  <td className="max-w-0 py-1 whitespace-nowrap sm:max-w-none">
                     {request.sender}
-                    <span className="block max-w-[36vw] truncate text-[11px] text-muted-foreground sm:hidden">
+                    <span className="block truncate text-[11px] text-muted-foreground sm:hidden">
                       {outstanding}
                     </span>
                   </td>

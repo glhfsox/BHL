@@ -100,16 +100,16 @@ export function statusText(request: ResupplyRequest, attention: Attention, long 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function formatTime(iso: string | null): string {
-  return iso ? `${iso.slice(11, 16)}Z` : "—";
+  return iso ? iso.slice(11, 16) : "—";
 }
 
 export function formatTimeSec(iso: string | null): string {
-  return iso ? `${iso.slice(11, 19)}Z` : "—";
+  return iso ? iso.slice(11, 19) : "—";
 }
 
 export function formatDateTime(iso: string): string {
   const month = MONTHS[Number(iso.slice(5, 7)) - 1] ?? "";
-  return `${Number(iso.slice(8, 10))} ${month} ${iso.slice(0, 4)} ${iso.slice(11, 19)}Z`;
+  return `${Number(iso.slice(8, 10))} ${month} ${iso.slice(0, 4)} ${iso.slice(11, 19)}`;
 }
 
 export function minutesBetween(fromIso: string, toIso: string): number {

@@ -60,6 +60,10 @@ export const FLIGHT_STATUS_COLOR: Record<FlightStatus, string> = {
   lost: "text-destructive",
 };
 
+/** One style for every clickable word inside text: bold, underlined, focus ring. */
+export const linkClass =
+  "cursor-pointer rounded-[2px] font-semibold text-foreground underline decoration-foreground/40 underline-offset-2 hover:decoration-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
 export function PanelHeader({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4">

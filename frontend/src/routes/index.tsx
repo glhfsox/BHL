@@ -18,7 +18,7 @@ const searchDefaults = {
   req: "R-12",
   q: "",
   status: "all",
-  tab: "flights",
+  tab: "",
   flight: "",
   data: "fresh",
 };
@@ -37,7 +37,7 @@ function validateSearch(raw: Record<string, unknown>): MonitorSearch {
   return search;
 }
 
-const TITLE = "BHL Resupply Monitor";
+const TITLE = "ELEOS";
 const DESCRIPTION =
   "Read-only dashboard for an offline resupply agent: what still needs supplies, which deliveries need attention, and the evidence behind it.";
 
@@ -96,10 +96,14 @@ function Monitor() {
   const { data: result } = useSuspenseQuery(snapshotQueryOptions(demoState));
   const { snapshot } = result;
 
-  const update = (patch: Partial<typeof searchDefaults>) =>
+  const update = (
+    patch:
+      | Partial<typeof searchDefaults>
+      | ((prev: Partial<typeof searchDefaults>) => Partial<typeof searchDefaults>),
+  ) =>
     navigate({
       to: ".",
-      search: (prev) => ({ ...prev, ...patch }),
+      search: (prev) => ({ ...prev, ...(typeof patch === "function" ? patch(prev) : patch) }),
       replace: true,
       resetScroll: false,
     });
@@ -112,7 +116,8 @@ function Monitor() {
   const statusFilter = REQUEST_STATUSES.some((status) => status === search.status)
     ? search.status
     : "all";
-  const tab: RecordsTab = search.tab === "audit" ? "audit" : "flights";
+  const tab: RecordsTab | null =
+    search.tab === "audit" || search.tab === "flights" ? search.tab : null;
 
   // Details sit below the queue on narrow screens, so bring them into view after a pick.
   const select = (id: string, reveal: boolean) => {
@@ -120,60 +125,65 @@ function Monitor() {
     if (reveal && window.matchMedia("(max-width: 1023px)").matches) scrollToSection("details");
   };
 
-  const openFlight = (flightId: string) => {
-    void update({ tab: "flights", flight: flightId });
+  const openFlight = async (flightId: string) => {
+    await update({ tab: "flights", flight: flightId });
     scrollToSection("records");
   };
 
   return (
     <div className="min-h-screen bg-background text-[13px] leading-snug text-foreground">
-      <MonitorHeader
-        result={result}
-        demoState={demoState}
-        onDemoState={(state) => void update({ data: state })}
-      />
-      <nav
-        aria-label="Sections"
-        className="sticky top-0 z-20 flex border-b border-border bg-card lg:hidden"
-      >
-        {SECTIONS.map((section) => (
-          <a
-            key={section.id}
-            href={`#${section.id}`}
-            className="flex h-11 flex-1 items-center justify-center border-r border-border text-[12px] font-medium text-muted-foreground last:border-r-0 hover:text-foreground focus-visible:-outline-offset-2"
-          >
-            {section.label}
-          </a>
-        ))}
-      </nav>
-      <main>
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-px bg-border lg:grid-cols-[400px_minmax(0,1fr)] lg:grid-rows-[470px_auto] xl:h-[580px] xl:grid-cols-[360px_minmax(0,1fr)_390px] xl:grid-rows-1">
-          <RequestGrid
-            requests={snapshot.requests}
-            flights={snapshot.flights}
-            selectedId={selected.id}
-            onSelect={(id) => select(id, true)}
-          />
-          <RequestQueue
-            snapshot={snapshot}
-            selectedId={selected.id}
-            query={search.q}
-            statusFilter={statusFilter}
-            onQuery={(value) => void update({ q: value })}
-            onStatusFilter={(value) => void update({ status: value })}
-            onSelect={select}
-          />
-          <RequestDetails snapshot={snapshot} request={selected} onOpenFlight={openFlight} />
-        </div>
+      {/* From lg up, header + grid fill the first viewport; records start below the fold. */}
+      <div className="contents lg:flex lg:min-h-dvh lg:flex-col xl:h-dvh xl:min-h-[520px]">
+        <MonitorHeader
+          result={result}
+          demoState={demoState}
+          onDemoState={(state) => void update({ data: state })}
+        />
+        <nav
+          aria-label="Sections"
+          className="sticky top-0 z-20 flex border-b border-border bg-card lg:hidden"
+        >
+          {SECTIONS.map((section) => (
+            <a
+              key={section.id}
+              href={`#${section.id}`}
+              className="flex h-11 flex-1 items-center justify-center border-r border-border text-[12px] font-semibold text-foreground underline decoration-foreground/40 underline-offset-2 last:border-r-0 hover:decoration-foreground focus-visible:-outline-offset-2"
+            >
+              {section.label}
+            </a>
+          ))}
+        </nav>
+        <main className="contents lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-px bg-border lg:min-h-0 lg:flex-1 lg:grid-cols-[400px_minmax(0,1fr)] lg:grid-rows-[minmax(300px,1fr)_minmax(300px,1fr)] xl:grid-cols-[360px_minmax(0,1fr)_390px] xl:grid-rows-[minmax(0,1fr)]">
+            <RequestGrid
+              requests={snapshot.requests}
+              flights={snapshot.flights}
+              selectedId={selected.id}
+              onSelect={(id) => select(id, true)}
+            />
+            <RequestQueue
+              snapshot={snapshot}
+              selectedId={selected.id}
+              query={search.q}
+              statusFilter={statusFilter}
+              onQuery={(value) => void update({ q: value })}
+              onStatusFilter={(value) => void update({ status: value })}
+              onSelect={select}
+            />
+            <RequestDetails snapshot={snapshot} request={selected} onOpenFlight={openFlight} />
+          </div>
+        </main>
+      </div>
+      <div>
         <RecordsTabs
           snapshot={snapshot}
           request={selected}
           tab={tab}
           openFlightId={search.flight}
           onTab={(value) => void update({ tab: value })}
-          onToggleFlight={(id) => void update({ flight: search.flight === id ? "" : id })}
+          onToggleFlight={(id) => void update((prev) => ({ flight: prev.flight === id ? "" : id }))}
         />
-      </main>
+      </div>
     </div>
   );
 }
