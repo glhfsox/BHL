@@ -1,4 +1,4 @@
-"""The state tools on the real store (data/store) in a temp file; the knowledge base is the stub of kb_stub.sql."""
+"""The state tools on the real store (data/store) in a temp file; the knowledge base is data/kb, loaded."""
 
 from datetime import UTC, datetime, timedelta
 

@@ -25,11 +25,12 @@ Events the agent writes: [contracts/ai/events.md](../contracts/ai/events.md). Co
 
 Until the model is wired, proposals come from a file: `DISPATCH_SCRIPT` is the path to a JSON list of `{"request_id", "drone_id", "spool_type_id", "items": {sku: quantity}}`; each `/next` reads it again and takes them in order. Without it `/next` says there is no source.
 
-## Try it by hand (no KB loader yet: the tests' stub stands in)
+## Try it by hand
 
 ```bash
-cd data/store                                      # from the repo root; DB = data/var/bhl.db unless BHL_DB_PATH is set
-mkdir -p ../var && sqlite3 ../var/bhl.db < ../../ai/tests/kb_stub.sql
+python3 data/kb/load_kb.py                         # from the repo root; DB = data/var/bhl.db unless BHL_DB_PATH is set
+                                                   # it refuses a file built from the old ai/tests/kb_stub.sql: delete that file first
+cd data/store
 python3 -m store init --seed seed/demo.json        # drones D-1..D-4, spools, stock
 python3 - <<'PY'
 import store
