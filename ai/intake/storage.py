@@ -5,8 +5,9 @@ transaction, so a crash never leaves a `done` row without its request. Intake wr
 failure or a try that must be repeated.
 """
 
+import re
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import store
 
@@ -24,6 +25,47 @@ def pending(db: sqlite3.Connection) -> list[sqlite3.Row]:
 def load_aliases(db: sqlite3.Connection) -> dict[str, str]:
     """Lower-case alias → sku, from the knowledge base (contracts/data/knowledge-base.md#item_aliases)."""
     return {r["alias"]: r["sku"] for r in db.execute("SELECT alias, sku FROM item_aliases")}
+
+
+def load_landmarks(db: sqlite3.Connection) -> dict[str, tuple[float, float]]:
+    """Lower-case alias → (x_km, y_km), from the store (contracts/data/store.md#landmarks-landmark_aliases-29).
+
+    Each landmark's name counts as an alias too, with spaces for underscores ("water_tower" → "water tower").
+    """
+    rows = db.execute("SELECT a.alias, l.name, l.x_km, l.y_km FROM landmarks l "
+                      "LEFT JOIN landmark_aliases a USING (name)").fetchall()
+    found = {r["name"].replace("_", " ").lower(): (r["x_km"], r["y_km"]) for r in rows}
+    found.update({r["alias"]: (r["x_km"], r["y_km"]) for r in rows if r["alias"]})
+    return found
+
+
+def post_place(db: sqlite3.Connection) -> tuple[float, float]:
+    """The post on the grid: `post_x_km`, `post_y_km` from `kb_params` (contracts/data/knowledge-base.md), else (0, 0)."""
+    rows = dict(db.execute("SELECT key, value_num FROM kb_params WHERE key IN ('post_x_km', 'post_y_km')").fetchall())
+    return rows.get("post_x_km") or 0.0, rows.get("post_y_km") or 0.0
+
+
+def callsign(sender: str) -> str:
+    """"Birch-2", "birch 2" and "BIRCH2" are one sender."""
+    return re.sub(r"[^a-z0-9]", "", sender.lower())
+
+
+def last_place(db: sqlite3.Connection, sender: str | None, received_at: str, minutes: float) -> tuple[float, float] | None:
+    """The sender's latest place that a message or the operator stated, at most `minutes` before `received_at`.
+
+    A place that was itself taken from an older message (`last_place`) does not count: reusing it must not keep a
+    stale place alive.
+    """
+    if not sender:
+        return None
+    now, who = _parse(received_at), callsign(sender)
+    rows = db.execute(
+        "SELECT sender, x_km, y_km, received_at FROM requests WHERE x_km IS NOT NULL "
+        "AND location_source IN ('message', 'landmark', 'operator')"
+    ).fetchall()
+    places = [(_parse(r["received_at"]), (r["x_km"], r["y_km"])) for r in rows if callsign(r["sender"] or "") == who]
+    recent = [p for p in places if now - timedelta(minutes=minutes) <= p[0] <= now]
+    return max(recent)[1] if recent else None
 
 
 def next_request_id(db: sqlite3.Connection) -> str:
@@ -59,6 +101,11 @@ def _record(db: sqlite3.Connection, inbox_id: int, error: str, status: str) -> N
             "processed_at = CASE WHEN ? = 'failed' THEN ? END WHERE id = ? AND status = 'pending'",
             (error, status, status, _now(), inbox_id),
         )
+
+
+def _parse(stamp: str) -> datetime:
+    at = datetime.fromisoformat(stamp)
+    return at if at.tzinfo else at.replace(tzinfo=UTC)
 
 
 def _now() -> str:

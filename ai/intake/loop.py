@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 import store
 
-from intake import storage
+from intake import location, storage
 from intake.extract import Chat, ollama_chat
 from intake.process import process
 from intake.validate import Failed
@@ -18,7 +18,8 @@ log = logging.getLogger("intake")
 WAIT = (ConnectionError, sqlite3.OperationalError)  # Ollama unreachable, the file locked: wait, never give up
 
 
-def tick(db: sqlite3.Connection, chat: Chat = ollama_chat, max_tries: int = 5, strikes: dict[int, int] | None = None) -> int:
+def tick(db: sqlite3.Connection, chat: Chat = ollama_chat, max_tries: int = 5, strikes: dict[int, int] | None = None,
+         last_place_min: float = 10.0) -> int:
     """Process pending rows in id order; return how many were finished (`done` or `failed`).
 
     A message the model cannot get right, or the store refuses, becomes `failed`. Any other error leaves the row
@@ -26,12 +27,13 @@ def tick(db: sqlite3.Connection, chat: Chat = ollama_chat, max_tries: int = 5, s
     on the next tick. Ollama unreachable or a locked file (`WAIT`) never fails a row. Other errors (a bug, an Ollama
     HTTP error) are counted in `strikes` (inbox id → count, kept by the caller between ticks); at `max_tries` the row
     becomes `failed`, so one bad message cannot stop the queue.
+    A message without a place takes the sender's place from a request at most `last_place_min` minutes older.
     """
     strikes = {} if strikes is None else strikes
     rows = storage.pending(db)
     if not rows:
         return 0
-    aliases = storage.load_aliases(db)
+    aliases, landmarks, post = storage.load_aliases(db), storage.load_landmarks(db), storage.post_place(db)
     finished = 0
     for row in rows:
         try:
@@ -40,9 +42,11 @@ def tick(db: sqlite3.Connection, chat: Chat = ollama_chat, max_tries: int = 5, s
                 storage.mark_failed(db, row["id"], "; ".join(result.errors))
                 log.warning("inbox %s failed: %s", row["id"], result.errors)
             else:
+                last = storage.last_place(db, result.request["sender"], row["received_at"], last_place_min)
+                request = location.locate(result.request, result.extraction, landmarks, last, post)
                 try:
-                    rid = storage.save(db, row, result.request)
-                    log.info("inbox %s -> %s (%s)", row["id"], rid, result.request["status"])
+                    rid = storage.save(db, row, request)
+                    log.info("inbox %s -> %s (%s)", row["id"], rid, request["status"])
                 except (store.Refused, sqlite3.IntegrityError) as err:
                     storage.mark_failed(db, row["id"], f"store refused the request: {err}")
                     log.warning("inbox %s failed: store refused: %s", row["id"], err)

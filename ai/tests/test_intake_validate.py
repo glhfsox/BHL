@@ -96,11 +96,11 @@ def test_add_with_its_words_passes():
     assert result.request["items"] == [{"sku": "tourniquet", "requested": 2, "quote": "2 more tourniquets"}]
 
 
-def test_no_location_and_unknown_item_ask_without_retry():
-    result = run(FIXTURES["no_location"])
+def test_unknown_item_asks_without_retry():
+    result = run(FIXTURES["no_location"])  # "Where are you?" is the location step's question (test_intake_location)
     assert isinstance(result, Draft)
     assert result.request["status"] == "needs_clarification"
-    assert result.request["clarification"] == "Where are you? What is 'splint'?"
+    assert result.request["clarification"] == "What is 'splint'?"
     assert result.request["items"] == [{"sku": "bandage", "requested": 3, "quote": "3 bandages"}]
 
 

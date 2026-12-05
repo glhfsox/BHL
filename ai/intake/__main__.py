@@ -18,7 +18,8 @@ def main() -> int:
         signal.signal(sig, lambda *_: stop.set())
     settings, db, strikes = config.load(), storage.connect(), {}
     try:
-        loop.run(stop, settings.poll_seconds, lambda: loop.tick(db, max_tries=settings.max_tries, strikes=strikes))
+        loop.run(stop, settings.poll_seconds, lambda: loop.tick(
+            db, max_tries=settings.max_tries, strikes=strikes, last_place_min=settings.last_place_min))
     finally:
         db.close()
     return 0
