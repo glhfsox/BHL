@@ -147,5 +147,5 @@ class Elsewhere(Operator):
 def test_a_card_decided_in_the_ui_is_withdrawn_from_the_ide(tmp_path) -> None:
     operator = Elsewhere(ready(tmp_path))
     assert talk(operator, operator.db_path, "/next", proposals=[proposal(tourniquet=2)]) == ["end_turn"]
-    assert operator.withdrawn and operator.closed == ["failed"]
+    assert operator.withdrawn and operator.closed == ["completed"]  # approved there: not an error here
     assert operator.said[-1] == "Decided in the UI: approved, flight F-1 created."

@@ -32,6 +32,7 @@ ENDINGS = {
 }
 POLL_SECONDS = 1.0  # how often an open card looks for a decision made on the other side
 SIDES = {"ui": "the UI", "ide": "the IDE chat"}  # `via` of a decision -> how the chat names that side
+APPROVED_ELSEWHERE = "approved elsewhere"  # the message of the cancellation that withdraws ask()'s dialog
 ELSEWHERE = "decided elsewhere"  # instead of an option id: the other side closed the proposal first
 SHAPE = 'a proposal is {"request_id": str, "drone_id": str, "spool_type_id": str, "items": {sku: quantity}}'
 
@@ -143,7 +144,9 @@ async def _answer(db, proposal_id: int, asking) -> tuple:
         await asyncio.wait({asking, closing}, return_when=asyncio.FIRST_COMPLETED)
     finally:
         clicked = asking.done()
-        asking.cancel()  # nothing to cancel once the operator has clicked
+        event = None if clicked else store.closed_by(db, proposal_id)
+        # the withdrawn dialog ends as what the other side recorded; nothing to cancel once the operator has clicked
+        asking.cancel(APPROVED_ELSEWHERE if event and event["type"] == "proposal_approved" else None)
         closing.cancel()
     await asyncio.gather(asking, closing, return_exceptions=True)
     if clicked:

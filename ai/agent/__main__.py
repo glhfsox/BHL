@@ -100,10 +100,10 @@ class DispatchAgent(Agent):
                     for key, name in dispatch.OPTIONS.items()
                 ],
             )
-        except asyncio.CancelledError:  # decided on the other side (#71): the SDK withdraws the dialog, $/cancel_request
-            await self._conn.session_update(
-                session_id=session_id, update=ToolCallProgress(tool_call_id=call_id, status="failed")
-            )
+        except asyncio.CancelledError as withdrawn:  # decided on the other side (#71): the SDK sends $/cancel_request
+            # an approval there must not look like an error here
+            status = "completed" if dispatch.APPROVED_ELSEWHERE in withdrawn.args else "failed"
+            await self._conn.session_update(session_id=session_id, update=ToolCallProgress(tool_call_id=call_id, status=status))
             raise
         choice = answer.outcome.option_id if isinstance(answer.outcome, AllowedOutcome) else None
 

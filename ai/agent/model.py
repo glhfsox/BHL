@@ -1,10 +1,11 @@
-"""The model proposes: one Ollama conversation per attempt, three read-only tools, the operator decides afterwards.
+"""The model proposes: one Ollama conversation per attempt, two read-only tools, the operator decides afterwards.
 
 Each call of compose starts a new conversation from a fresh snapshot (prompt.situation): what was rejected reaches
-the model through the snapshot, never through an old conversation. The model can call fit (state.fit), check
-(state.check) and propose; nothing it does writes to the store. Only the first call of a reply is carried out: a call
-sent together with fit could not have read its answer. A proposal with a failed check goes back to the model once,
-with what fit says: it may take that, or propose again, and that one the operator sees as it is.
+the model through the snapshot, never through an old conversation. The snapshot carries, per request, the flight
+code would send (state.fit), so one reply is enough: propose. The model can also call check (state.check); nothing it
+does writes to the store. Only the first call of a reply is carried out: a call sent together with check could not
+have read its answer. A proposal with a failed check goes back to the model once, with the fit: it may take that, or
+propose again, and that one the operator sees as it is.
 """
 
 import asyncio
@@ -36,7 +37,9 @@ def composer(client=None):
         if not queue:
             return None  # nothing to choose from: no need to ask
         history = state.history(db, [r["request_id"] for r in queue])
-        snapshot = prompt.situation(queue, state.drones(db), state.stock(db), history, round.rejected, round.notes)
+        drones = state.drones(db)
+        fits = state.fits(db, queue, drones)
+        snapshot = prompt.situation(queue, drones, state.stock(db), history, round.rejected, round.notes, fits)
         try:
             return await asyncio.wait_for(_talk(client, model, db, snapshot), TIMEOUT_S)
         except TimeoutError as error:
@@ -76,7 +79,7 @@ async def _talk(client, model: str, db, snapshot: str) -> dict:
             if not left or returned or (answer := _tool(db, "check", args)) == prompt.PASSED:
                 return args
             returned = True
-            answer += f"\nfit says:\n{_tool(db, 'fit', args)}\nPropose one of these lines, or the same again to send it anyway."
+            answer += f"\n{_fit(db, args)}Propose the same again to send it anyway."
         else:
             answer = _tool(db, name, args)
         messages.append({"role": "tool", "tool_name": name, "content": answer})
@@ -90,14 +93,18 @@ def _unusable(text: str, request_id: str | None) -> Unusable:
     return error
 
 
-def _tool(db, name: str, args: dict) -> str:
+def _fit(db, args: dict) -> str:
+    """What code would send with the request and drone of a failed proposal, when it names real ones."""
     try:
-        if name == "fit":
-            if not all(isinstance(args.get(key), str) for key in ("request_id", "drone_id")):
-                raise Unusable("fit takes request_id and drone_id")
-            return prompt.fit_text(state.fit(db, args["request_id"], args["drone_id"]))
-        if name == "check":
-            return prompt.check_text(state.check(db, shaped(args)))
+        return f"The fit is {prompt.fit_text(state.fit(db, shaped(args)['request_id'], args['drone_id']))}\nPropose that. "
+    except Unusable:
+        return ""
+
+
+def _tool(db, name: str, args: dict) -> str:
+    if name != "check":
+        return f"there is no tool {name!r}: call check or propose"
+    try:
+        return prompt.check_text(state.check(db, shaped(args)))
     except Unusable as error:  # an id that does not exist, a bad load: the model reads why and tries again
-        return f"cannot {name}: {error}"
-    return f"there is no tool {name!r}: call fit, check or propose"
+        return f"cannot check: {error}"

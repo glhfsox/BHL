@@ -191,10 +191,14 @@ def _one(db, sql: str, key: str, what: str):
     return row
 
 
-def fit(db, request_id: str, drone_id: str) -> list[dict]:
-    """Per spool type, lightest first (the most room for the load; then shortest): the load of this request that fits this drone (numbers.fit_load), what stays
-    behind and that flight's checks: [{request_id, drone_id, spool_type_id, load, left, max_cargo_kg, result}]. result is check() of the
-    load, None when nothing fits. Unusable: an unknown id, a request without a place.
+def fit(db, request_id: str, drone_id: str) -> dict:
+    """The flight code would send to this request with this drone: {request_id, drone_id, spool_type_id, items, left,
+    max_cargo_kg, result}. The model copies it; it never picks a spool or counts a load itself.
+
+    The spool is the lightest type whose flight passes every check (the most room for the load; then the shortest);
+    when none passes, the lightest, with its failed checks. items is numbers.fit_load for the room that spool leaves,
+    left what stays behind, result check() of the flight (None when nothing fits). Unusable: an unknown id, a request
+    without a place.
     """
     wanted = request(db, request_id)
     if wanted["x_km"] is None:
@@ -211,9 +215,23 @@ def fit(db, request_id: str, drone_id: str) -> list[dict]:
         load = fit_load(items, room, on_hand)
         left = {i["sku"]: i["still_needed"] - load.get(i["sku"], 0) for i in items if i["still_needed"] > load.get(i["sku"], 0)}
         flight = {"request_id": request_id, "drone_id": drone_id, "spool_type_id": spool["type_id"], "items": load}
-        rows.append({**flight, "load": load, "left": left, "max_cargo_kg": room,
+        rows.append({**flight, "left": left, "max_cargo_kg": room, "length_km": spool["length_km"],
                      "result": check(db, flight) if load else None})  # fmt: skip
-    return rows
+    passing = [r for r in rows if r["result"] and all(c["ok"] for c in r["result"]["checks"])]
+    loss = wanted["last_loss"]
+    if loss and loss["cause"] == "fiber_break":
+        # shortcut: "after a fiber break take a longer spool" is our assumption, written here; move it to the KB
+        # when more loss causes get a rule
+        lost = next((s["length_km"] for s in supplies["spools"] if s["type_id"] == loss["spool_type_id"]), 0)
+        passing = [r for r in passing if r["length_km"] > lost] or passing
+    return (passing or rows)[0]
+
+
+def fits(db, queue: list, drones: list) -> dict:
+    """{request id: {drone type id: fit()}} for the snapshot: each request of the queue with the first free drone of
+    each type (drones of one type carry the same)."""
+    first = {d["type_id"]: d["drone_id"] for d in reversed(drones)}
+    return {r["request_id"]: {t: fit(db, r["request_id"], d) for t, d in first.items()} for r in queue}
 
 
 def check(db, proposal: dict) -> dict:

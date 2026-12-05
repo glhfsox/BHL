@@ -46,7 +46,7 @@ def test_check_then_propose(db) -> None:
     assert compose(db, fake) == final
     sent = fake.requests[0]
     assert sent["think"] is False and sent["options"] == {"num_ctx": 6144, "temperature": 0}
-    assert [t["function"]["name"] for t in sent["tools"]] == ["fit", "check", "propose"]
+    assert [t["function"]["name"] for t in sent["tools"]] == ["check", "propose"]
     assert sent["messages"][1]["content"].startswith("The store as it is now.")
     answer = fake.requests[1]["messages"][-1]
     assert answer["role"] == "tool" and answer["content"] == "stock FAILED (on hand: 0 spool-5km)"
@@ -69,15 +69,14 @@ def test_a_check_with_an_unknown_id_is_answered_not_raised(db) -> None:
     assert fake.requests[1]["messages"][-1]["content"] == "cannot check: unknown drone 'D-9'"
 
 
-def test_fit_answers_the_load_per_spool_type(db) -> None:
+FIT = '{"spool_type_id":"spool-10km","items":{"water_l":2},"left_behind":{"water_l":6},"checks":"all checks passed"}'
+
+
+def test_the_snapshot_carries_the_flight_code_would_send(db) -> None:
     request(db, "R-1", TOWER, water_l=8)
-    pair = {"request_id": "R-1", "drone_id": "D-1"}
-    final = proposal(water_l=2)
-    fake = Fake(reply(call("fit", pair)), reply(call("fit", pair | {"drone_id": "D-9"})), reply(call("propose", final)))
-    assert compose(db, fake) == final
-    line = 'R-1 with D-1 and spool-10km: all checks passed; load {"water_l":2} = 2 of 2.1 kg; left behind {"water_l":6}'
-    assert fake.requests[1]["messages"][-1]["content"] == line
-    assert fake.requests[2]["messages"][-1]["content"] == "cannot fit: unknown drone 'D-9'"
+    fake = Fake(reply(call("propose", proposal(water_l=2))))
+    assert compose(db, fake) == proposal(water_l=2)  # one reply: nothing to work out
+    assert f'"fit":{{"fpv-fiber-10":{FIT}}}' in fake.requests[0]["messages"][1]["content"]
 
 
 def test_a_proposal_with_a_failed_check_goes_back_to_the_model_once(db) -> None:
@@ -87,19 +86,26 @@ def test_a_proposal_with_a_failed_check_goes_back_to_the_model_once(db) -> None:
     assert compose(db, fake) == heavy  # the second time the operator sees it, with the failed check on the card
     answer = fake.requests[1]["messages"][-1]["content"]
     assert answer == (
-        "weight 8.9 of 3 kg FAILED\nfit says:\n"
-        'R-1 with D-1 and spool-10km: all checks passed; load {"water_l":2} = 2 of 2.1 kg; left behind {"water_l":6}\n'
-        "Propose one of these lines, or the same again to send it anyway."
+        f"weight 8.9 of 3 kg FAILED\nThe fit is R-1 with D-1: {FIT}\n"
+        "Propose that. Propose the same again to send it anyway."
     )
+
+
+def test_a_failed_proposal_for_an_unknown_drone_goes_back_without_a_fit(db) -> None:
+    request(db, "R-1", TOWER, water_l=8)
+    fake = Fake(reply(call("propose", proposal(drone="D-9", water_l=2))), reply(call("propose", proposal(water_l=2))))
+    assert compose(db, fake) == proposal(water_l=2)
+    answer = fake.requests[1]["messages"][-1]["content"]
+    assert answer == "cannot check: unknown drone 'D-9'\nPropose the same again to send it anyway."
 
 
 def test_only_the_first_call_of_a_reply_is_carried_out(db) -> None:
     request(db, "R-1", TOWER, water_l=8)
-    pair = {"request_id": "R-1", "drone_id": "D-1"}
-    fake = Fake(reply(call("fit", pair), call("propose", proposal(water_l=8))), reply(call("propose", proposal(water_l=2))))
-    assert compose(db, fake) == proposal(water_l=2)  # the proposal sent with fit could not have read its answer
+    first = [call("check", proposal(water_l=3)), call("propose", proposal(water_l=3))]
+    fake = Fake(reply(*first), reply(call("propose", proposal(water_l=2))))
+    assert compose(db, fake) == proposal(water_l=2)  # the proposal sent with check could not have read its answer
     turn = fake.requests[1]["messages"][2]
-    assert [c.function.name for c in turn["tool_calls"]] == ["fit"]
+    assert [c.function.name for c in turn["tool_calls"]] == ["check"]
 
 
 def test_the_last_reply_can_only_be_the_proposal(db) -> None:
@@ -108,7 +114,7 @@ def test_the_last_reply_can_only_be_the_proposal(db) -> None:
     with pytest.raises(Unusable) as error:
         compose(db, fake)
     assert [[t["function"]["name"] for t in sent["tools"]] for sent in fake.requests[-2:]] == [
-        ["fit", "check", "propose"],
+        ["check", "propose"],
         ["propose"],
     ]
     assert error.value.request_id == "R-1"  # dispatch tells the operator which request to /hold

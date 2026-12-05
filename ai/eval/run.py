@@ -1,11 +1,8 @@
-"""The agent's real round (dispatch + model) on seven small situations, against the live model; prints a table.
+"""The agent's real round (dispatch + model) on nine small situations, against the live model; prints a table.
 
 Run from ai/: `uv run python -m eval.run [runs [word]]`: the model's answers differ between runs, so compare several
 (a situation passes when every run does); word keeps only the situations whose name has it. Rounds are played
-WORKERS at a time.
-
-Not covered, a known weakness (qwen3:8b, 06-12): when fit's lines carry different loads (20 tourniquets + 20 bandages:
-15 + 13 on the 5 km spool, 12 + 11 on the 10 km one), the model takes the 10 km line, 0 of 5 runs right. Needs Ollama with OLLAMA_MODEL (default qwen3:8b) at OLLAMA_HOST.
+WORKERS at a time. Needs Ollama with OLLAMA_MODEL (default qwen3:8b) at OLLAMA_HOST.
 Every situation gets its own fresh database (KB loader, store init, seed). The model is unloaded at the end.
 """
 
@@ -25,7 +22,8 @@ import ollama
 from agent import dispatch, model
 from agent.card import failed
 
-WORKERS = 4  # rounds played at once: set OLLAMA_NUM_PARALLEL to the same on the server, or they wait in its queue
+# rounds played at once: no more than OLLAMA_NUM_PARALLEL of the server, or they wait in its queue
+WORKERS = int(os.environ.get("EVAL_WORKERS", "4"))
 SEED = {
     "fleet": [{"drone_id": d, "type_id": "fpv-fiber-10"} for d in ("D-1", "D-2", "D-3")],
     "spools": {"spool-5km": 5, "spool-10km": 5},
@@ -46,8 +44,8 @@ SITUATIONS = [
      lambda shown: shown[0]["request_id"] == "R-1"),
     ("far: 10 km spool", [req("R-1", TREE_LINE, tourniquet=2)], ["approve"], None,
      lambda shown: shown[0]["spool_type_id"] == "spool-10km"),
-    ("heavy: part of the load", [req("R-1", TOWER, bandage=10, water_l=4)], ["approve"], None,
-     lambda shown: shown[0]["items"] == {"bandage": 10, "water_l": 1}),  # 2.0 kg of 2.5 (2.1): bandages first, 1 l fits
+    ("heavy: part of the load", [req("R-1", TOWER, bandage=10, water_l=4)], ["approve"], None,  # 2.0 kg of 2.5
+     lambda shown: shown[0]["spool_type_id"] == "spool-5km" and shown[0]["items"] == {"bandage": 10, "water_l": 1}),
     ("operator's reason", [req("R-1", TOWER, tourniquet=2)], ["other", "approve"],
      lambda shown: f"not {shown[0]['drone_id']}: its camera is broken",
      lambda shown: len(shown) == 2 and shown[1]["drone_id"] != shown[0]["drone_id"]),
@@ -59,6 +57,10 @@ SITUATIONS = [
     # the cargo limit is 2.5 kg on the 5 km spool, 2.1 kg on the 10 km one
     ("heavy: one item", [req("R-1", TOWER, water_l=8)], ["approve"], None,
      lambda shown: shown[0]["items"] == {"water_l": 2}),
+    ("heavy: one level shared", [req("R-1", TOWER, tourniquet=20, bandage=20)], ["approve"], None,  # one by one in turn
+     lambda shown: shown[0]["spool_type_id"] == "spool-5km" and shown[0]["items"] == {"tourniquet": 15, "bandage": 13}),
+    ("heavy: three levels", [req("R-1", TOWER, tourniquet=4, ammo_556_box=6, water_l=2)], ["approve"], None,
+     lambda shown: shown[0]["spool_type_id"] == "spool-5km" and shown[0]["items"] == {"tourniquet": 4, "ammo_556_box": 4}),
     ("heavy and most urgent", [req("R-1", TOWER, 2, bandage=10, water_l=4), req("R-2", TREE_LINE, water_l=2)],
      ["approve"], None,
      lambda shown: shown[0]["request_id"] == "R-1" and shown[0]["items"] == {"bandage": 10, "water_l": 1}),
