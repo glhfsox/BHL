@@ -1,6 +1,7 @@
 """The Ollama tool loop with a fake client: what it sends, how it reads replies, when it gives up."""
 
 import asyncio
+import re
 
 import pytest
 from storekit import TOWER, proposal, request
@@ -66,12 +67,20 @@ def test_an_empty_queue_does_not_ask_the_model(db) -> None:
     ("replies", "message"),
     [
         ([reply(text="I cannot decide")], "answered in words instead of calling propose: 'I cannot decide'"),
-        ([reply(call("check", proposal(tourniquet=2)))] * model.MAX_REPLIES, "no proposal after 6 replies"),
+        (
+            [reply(call("check", proposal(tourniquet=1)))] * (model.MAX_REPLIES - 1)
+            + [reply(call("check", proposal(spool="spool-5km", tourniquet=2)))],
+            (
+                'no proposal after 6 replies; the last check was {"request_id":"R-1","drone_id":"D-1",'
+                '"spool_type_id":"spool-5km","items":{"tourniquet":2}}: fiber 8.887 of 5 km FAILED\n'
+                    "stock FAILED (on hand: 0 spool-5km)"
+            ),
+        ),
     ],
 )
 def test_no_proposal_is_the_models_mistake(db, replies: list, message: str) -> None:
     request(db, "R-1", tourniquet=2)
-    with pytest.raises(Unusable, match=message):
+    with pytest.raises(Unusable, match=re.escape(message)):
         compose(db, Fake(*replies))
 
 

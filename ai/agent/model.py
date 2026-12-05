@@ -44,6 +44,7 @@ def composer(client=None):
 
 async def _talk(client, model: str, db, snapshot: str) -> dict:
     messages = [{"role": "system", "content": prompt.SYSTEM}, {"role": "user", "content": snapshot}]
+    last = ""  # the last check and its answer: quoted in the note, so that the next attempt starts elsewhere
     for _ in range(MAX_REPLIES):
         reply = await client.chat(
             model=model,
@@ -61,8 +62,10 @@ async def _talk(client, model: str, db, snapshot: str) -> dict:
             name, args = call.function.name, dict(call.function.arguments)
             if name == "propose":
                 return args
-            messages.append({"role": "tool", "tool_name": name, "content": _tool(db, name, args)})
-    raise Unusable(f"no proposal after {MAX_REPLIES} replies")
+            answer = _tool(db, name, args)
+            messages.append({"role": "tool", "tool_name": name, "content": answer})
+            last = f"; the last check was {prompt.line(args)}: {answer}"
+    raise Unusable(f"no proposal after {MAX_REPLIES} replies{last}")
 
 
 def _tool(db, name: str, args: dict) -> str:

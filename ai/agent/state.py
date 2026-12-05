@@ -30,7 +30,7 @@ _REQUEST = """SELECT r.id, r.sender, r.x_km, r.y_km, r.location_note, r.casualti
 def _row(db, r, params: dict, now: datetime) -> dict:
     items = db.execute(
         """SELECT n.sku, i.name, i.unit, i.unit_weight_kg, n.requested, n.delivered, n.in_flight,
-                  n.planned_need AS still_needed, l.id, l.points, l.kb_ref
+                  n.planned_need AS still_needed, l.id, l.id AS urgency, l.points, l.kb_ref
            FROM v_item_needs n JOIN items i ON i.sku = n.sku JOIN urgency_levels l ON l.id = i.urgency_level
            WHERE n.request_id = ? ORDER BY n.sku""",
         (r["id"],),
@@ -41,7 +41,7 @@ def _row(db, r, params: dict, now: datetime) -> dict:
     waiting = int((now - received).total_seconds() // 60)
     # The level is that of what is still to send: tourniquets already in the air do not keep water on top.
     levels = [i for i in items if i["still_needed"]]
-    shown = ("sku", "name", "unit", "unit_weight_kg", "requested", "delivered", "in_flight", "still_needed")
+    shown = ("sku", "name", "urgency", "points", "unit", "unit_weight_kg", "requested", "delivered", "in_flight", "still_needed")
     return {
         "request_id": r["id"],
         "sender": r["sender"],

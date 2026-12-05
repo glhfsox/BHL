@@ -35,11 +35,15 @@ def test_one_json_line_per_request_most_urgent_first(db) -> None:
         "fiber_needed_km": {"spool-10km": 8.887}, "still_needed_kg": 4.48, "casualties": 2,
         "waiting_min": 14, "score": {"total": 127, "terms": {"life_saving": 100, "casualties": 20, "waiting_min": 7}},
         "lost_flights": 0, "loss_limit_reached": False, "rejected_before": [],
-        "items": [{"sku": "tourniquet", "name": "Tourniquet", "unit_weight_kg": 0.08, "still_needed": 6},
-                  {"sku": "water_l", "name": "Drinking water", "unit_weight_kg": 1.0, "still_needed": 4}],
+        "items": [{"sku": "tourniquet", "name": "Tourniquet", "urgency": "life_saving", "points": 100,
+                   "unit_weight_kg": 0.08, "still_needed": 6},
+                  {"sku": "water_l", "name": "Drinking water", "urgency": "water_food", "points": 30,
+                   "unit_weight_kg": 1.0, "still_needed": 4}],
     }  # fmt: skip
     assert second["request_id"] == "R-1"
-    assert [d["drone_id"] for d in section(text, "FREE DRONES")] == ["D-1", "D-2", "D-3"]
+    drones = section(text, "FREE DRONES")
+    assert [d["drone_id"] for d in drones] == ["D-1", "D-2", "D-3"]
+    assert drones[0]["max_cargo_kg"] == {"spool-10km": 2.1}  # payload 3 kg minus the spool's 0.9 kg
     assert section(text, "STOCK") == [{"tourniquet": 40, "water_l": 10}]
     assert section(text, "FIBER SPOOLS")[0]["type_id"] == "spool-10km"
     assert section(text, "REJECTED IN THIS ROUND") == [None] and section(text, "NOTES") == [None]

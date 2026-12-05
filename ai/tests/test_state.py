@@ -20,7 +20,8 @@ def test_queue_is_ordered_by_score_with_its_terms(db) -> None:
     first, second = state.queue(db, NOW)
     assert (first["request_id"], first["score"]["total"], first["distance_km"], first["waiting_min"]) == ("R-2", 127, 7.406, 14)
     assert [t["term"] for t in first["score"]["terms"]] == ["life_saving", "casualties", "waiting_min"]
-    assert first["items"][0] == {"sku": "tourniquet", "name": "Tourniquet", "unit": "pcs", "unit_weight_kg": 0.08,
+    assert first["items"][0] == {"sku": "tourniquet", "name": "Tourniquet", "urgency": "life_saving", "points": 100,
+                                 "unit": "pcs", "unit_weight_kg": 0.08,
                                  "requested": 6, "delivered": 0, "in_flight": 0, "still_needed": 6}  # fmt: skip
     assert (second["request_id"], second["score"]["total"]) == ("R-1", 60)
 
