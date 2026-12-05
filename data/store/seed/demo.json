@@ -1,0 +1,14 @@
+{
+  "fleet": [
+    {"drone_id": "D-1", "type_id": "fpv-fiber-10"},
+    {"drone_id": "D-2", "type_id": "fpv-fiber-10"},
+    {"drone_id": "D-3", "type_id": "fpv-fiber-10"},
+    {"drone_id": "D-4", "type_id": "fpv-fiber-10"}
+  ],
+  "spools": {"spool-5km": 10, "spool-10km": 10},
+  "stock": {"tourniquet": 40, "bandage": 60, "water_l": 50, "ammo_556_box": 30},
+  "landmarks": [
+    {"name": "tree_line", "x_km": 4.2, "y_km": 6.1, "note": "north edge of the field", "aliases": ["the tree line", "tree line", "treeline"]},
+    {"name": "water_tower", "x_km": -2.0, "y_km": 3.5, "aliases": ["the water tower", "tower"]}
+  ]
+}

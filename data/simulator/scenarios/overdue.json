@@ -1,0 +1,29 @@
+{
+  "name": "overdue",
+  "description": "Flight with no_report outcome triggers overdue event",
+  "seed": 4,
+  "fallback": "delivered",
+  "flights": [
+    {
+      "at_min": 0,
+      "flight": {
+        "flight_id": "F-1",
+        "request_id": "R-40",
+        "drone_id": "D-1",
+        "distance_km": 12.0,
+        "speed_kmh": 60,
+        "cargo": [{"sku": "water_l", "qty": 1}]
+      }
+    }
+  ],
+  "outcomes": [
+    {
+      "match": {"flight_id": "F-1"},
+      "outcome": "no_report",
+      "cause": "signal_lost"
+    }
+  ],
+  "expect": [
+    {"flight_id": "F-1", "type": "flight_overdue"}
+  ]
+}
