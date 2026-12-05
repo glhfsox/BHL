@@ -296,7 +296,7 @@ def _event(e, p: dict) -> list[str]:
     if kind == "flight_overdue":
         return [f"{flight} overdue: no report in time"]
     if kind == "flight_report":
-        cause = f" ({p['cause']})" if p.get("cause") else ""
+        cause = f" ({plain(p['cause'])})" if p.get("cause") else ""
         where = f" at {p['at_km']:g} km" if p.get("at_km") is not None else ""
         dropped = amounts({d["sku"]: d["qty"] for d in p.get("dropped") or []})
         return [f"{flight} {p.get('outcome')}{cause}{where}, dropped: {dropped} — reported by {p.get('source')}"]
