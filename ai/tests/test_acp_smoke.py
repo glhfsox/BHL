@@ -108,3 +108,18 @@ def test_a_database_that_is_not_set_up_is_reported_not_a_crash(tmp_path) -> None
     talk(operator, tmp_path / "empty.db", "/next", "/outcome", proposals=[proposal(tourniquet=2)])
     assert len(operator.said) == 2
     assert all(reply.startswith("The database is not ready (no such table") for reply in operator.said)
+
+
+def test_a_flight_that_ends_shows_its_card_and_the_second_loss_holds_the_request(tmp_path) -> None:
+    path = ready(tmp_path)
+    db = store.connect(path)
+    store.approve_flight(db, "R-1", "D-1", "spool-10km", {"tourniquet": 2})
+    store.report_flight(db, {"flight_id": "F-1", "outcome": "lost", "cause": "fiber_break"})  # before the session: no card
+    store.approve_flight(db, "R-1", "D-2", "spool-10km", {"tourniquet": 2})
+    db.close()
+    operator = Operator()
+    talk(operator, path, "/outcome F-2 lost fiber_break", "/report", proposals=[])
+    assert operator.said[0] == "F-2 reported lost by the operator. Request R-1 is open; drone D-2 is lost."
+    assert operator.said[1].startswith("```\nFLIGHT LOST   F-2 → Birch-2 · request R-1")
+    assert "Next:      R-1 is on hold: 2 flights lost to its place. The agent will not propose it" in operator.said[1]
+    assert "Requests:  1 open; on hold 1" in operator.said[2] and len(operator.said) == 3  # F-1 ended before: no card

@@ -12,7 +12,7 @@ from uuid import uuid4
 import store
 
 from . import state
-from .card import card, failed, plain
+from .card import amounts, card, check_line, failed, flight_card, lost, plain
 from .numbers import ModelDown, Unusable
 from .round import MAX_STRIKES, Round, State
 
@@ -218,3 +218,153 @@ def drone(db, arg: str) -> str:
         return "Usage: /drone D-3 ready|maintenance [reason]"
     store.set_drone_status(db, drone_id, status, why.strip() or "operator")
     return f"{drone_id} is now {status}."
+
+
+# What happened since the operator last looked, and the record ---------------------------------------------------------
+
+def last_event(db) -> int:
+    return db.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
+
+
+def hold_for_losses(db) -> dict[str, str]:
+    """Hold what the loss limit stops (state.to_hold_for_losses); {request id: the note for the operator}.
+
+    Decided from the store on every command, so it does not depend on which chat saw the loss.
+    """
+    notes = {}
+    for rid, n in state.to_hold_for_losses(db):
+        try:
+            store.hold_request(db, rid, f"agent: {n} flights lost to this place")
+        except store.Refused:  # closed or held in the meantime: nothing to stop
+            continue
+        notes[rid] = f"{rid} is on hold: {n} flights lost to its place. The agent will not propose it; /release {rid} to try anyway."
+    return notes
+
+
+def reports(db, cursor: int) -> tuple[list[str], int]:
+    """What the operator has not seen yet: a card per flight that ended or went overdue after event id `cursor`, a note
+    per request the loss limit has just held; and the new cursor."""
+    held, cards = hold_for_losses(db), []
+    for event in store.events_after(db, cursor, ("flight_report", "flight_overdue")):
+        cursor = event["id"]
+        flight = db.execute("SELECT * FROM flights WHERE flight_id = ?", (event["flight_id"],)).fetchone()
+        request = state.request(db, flight["request_id"])
+        cargo = dict(db.execute("SELECT sku, loaded FROM flight_cargo WHERE flight_id = ?", (flight["flight_id"],)).fetchall())
+        drone = db.execute("SELECT status FROM fleet WHERE drone_id = ?", (flight["drone_id"],)).fetchone()["status"]
+        report = json.loads(event["payload"])
+        note = held.pop(request["request_id"], None) if event["type"] == "flight_report" else None  # overdue cards have no Next
+        cards.append(flight_card(event["type"], report, flight, cargo, request, drone, note))
+    return cards + list(held.values()), cursor
+
+
+def _event(e, p: dict) -> list[str]:
+    """What one event of a request says, for /why: the first line, then details."""
+    kind, flight = e["type"], e["flight_id"]
+    if kind == "proposal_made":
+        made, score = p["proposal"], p.get("score")
+        load = ", ".join(f"{qty} {sku}" for sku, qty in made["items"].items())
+        lines = [f"proposal, attempt {p['attempt']}: {made['drone_id']} · {made['spool_type_id']} · {load}"]
+        if score:
+            terms = " · ".join(f"{t['term']} +{t['points']:g}" for t in score["terms"])
+            refs = ", ".join(dict.fromkeys(t["kb_ref"] for t in score["terms"]))
+            lines.append(f"score {score['total']:g} = {terms}   [{refs}]")
+        for c in p.get("checks") or []:
+            lines.append(check_line(c) + (f"   [{c['kb_ref']}]" if c.get("kb_ref") else ""))
+        return lines
+    if kind in ("request_created", "request_updated"):
+        return [f"request {kind[8:]} (inbox {p.get('inbox_id') or '-'})"]
+    if kind == "request_split":
+        return [f"split: the unclear items moved to {p.get('new_request_id')}"]
+    if kind == "proposal_rejected":
+        words = f' "{plain(p["reason_text"])}"' if p.get("reason_text") else ""
+        return [f"operator rejected attempt {p.get('attempt')}: {p.get('reason_tag')}{words}"]
+    if kind == "proposal_refused":
+        return [f"operator approved attempt {p.get('attempt')}, the store refused: {p.get('refusal')}"]
+    if kind == "proposal_approved":
+        return [f"operator approved attempt {p.get('attempt')} → flight {flight}"]
+    if kind == "request_held":
+        return [f"held: {plain(p.get('reason') or 'no reason given')}"]
+    if kind == "request_released":
+        return ["released by the operator"]
+    if kind == "flight_in_flight":
+        return [f"{flight} departed, expected {p.get('expected_min')} min"]
+    if kind == "flight_overdue":
+        return [f"{flight} overdue: no report in time"]
+    if kind == "flight_report":
+        cause = f" ({p['cause']})" if p.get("cause") else ""
+        where = f" at {p['at_km']:g} km" if p.get("at_km") is not None else ""
+        dropped = amounts({d["sku"]: d["qty"] for d in p.get("dropped") or []})
+        return [f"{flight} {p.get('outcome')}{cause}{where}, dropped: {dropped} — reported by {p.get('source')}"]
+    return [kind]
+
+
+def _quote(text) -> str:
+    return f' ("{plain(text)}")' if text else ""
+
+
+def why(db, arg: str) -> str:
+    """/why R-12 or /why F-7: message → request → score → checks → decisions → flights → reports, each with its source."""
+    if not arg:
+        return "Usage: /why R-12 or /why F-7"
+    rid = arg
+    if arg.startswith("F-"):
+        row = db.execute("SELECT request_id FROM flights WHERE flight_id = ?", (arg,)).fetchone()
+        if row is None:
+            return f"No flight {arg}."
+        rid = row["request_id"]
+    r = db.execute("SELECT * FROM requests WHERE id = ?", (rid,)).fetchone()
+    if r is None:
+        return f"No request {arg}."
+    lines = [f"WHY   request {rid}" + (f" (asked about flight {arg})" if arg != rid else "")]
+    messages = db.execute(
+        "SELECT i.id, i.received_at, i.text FROM request_messages m JOIN inbox i ON i.id = m.inbox_id"
+        " WHERE m.request_id = ? ORDER BY i.id",
+        (rid,),
+    )
+    lines += [f'message   inbox {m["id"]} at {m["received_at"]}: "{plain(m["text"])}"' for m in messages]
+    place = f"({r['x_km']:g}, {r['y_km']:g} km)" if r["x_km"] is not None else "(no coordinates)"
+    lines.append(f"request   from {plain(r['sender'] or 'unknown')}{_quote(r['sender_quote'])}")
+    lines.append(f"          place {plain(r['location_note'] or '-')} {place}")
+    lines.append(f"          {r['casualties'] or 0} wounded{_quote(r['casualties_quote'])}")
+    items = db.execute("SELECT sku, requested, quote FROM request_items WHERE request_id = ? ORDER BY sku", (rid,))
+    lines += [f"          {i['requested']} {i['sku']}{_quote(i['quote'])}" for i in items]
+    for e in db.execute("SELECT * FROM events WHERE request_id = ? ORDER BY id", (rid,)):
+        first, *more = _event(e, json.loads(e["payload"] or "{}"))
+        lines.append(f"#{e['id']:<4} {e['hash'][:8]}  {e['at'][11:19]}  {first}")
+        lines += [" " * 26 + text for text in more]
+    return "```\n" + "\n".join(lines) + "\n```"
+
+
+def _counts(db, sql: str) -> str:
+    return ", ".join(f"{n} {what}" for what, n in db.execute(sql)) or "none"
+
+
+def report(db) -> str:
+    """/report: the shift so far (the whole store): requests, flights, what was delivered, lost and is left."""
+    held = db.execute("SELECT COUNT(*) FROM v_request_state WHERE held").fetchone()[0]
+    delivered = _counts(
+        db,
+        "SELECT c.sku, SUM(c.dropped) FROM flight_cargo c JOIN flights f ON f.flight_id = c.flight_id"
+        " WHERE f.status = 'delivered' GROUP BY c.sku HAVING SUM(c.dropped) > 0 ORDER BY c.sku",
+    )
+    losses = []
+    for f in db.execute("SELECT flight_id, cause, at_km FROM flights WHERE status = 'lost' ORDER BY flight_id"):
+        cargo = dict(db.execute("SELECT sku, loaded FROM flight_cargo WHERE flight_id = ?", (f["flight_id"],)).fetchall())
+        losses.append(f"{lost(f)}: {amounts(cargo)}")
+    stock = [
+        f"{s['sku']} {s['initial_qty']:g} → {s['on_hand']:g}" + (f" (lost {s['lost']:g})" if s["lost"] else "")
+        for s in db.execute("SELECT * FROM v_stock ORDER BY sku")
+    ]
+    spools = [f"{s['spool_type_id']} {s['initial_qty']} → {s['on_hand']}" for s in db.execute("SELECT * FROM v_spools")]
+    lines = [
+        "SHIFT REPORT   everything in the store",
+        "Requests:  " + _counts(db, "SELECT state, COUNT(*) FROM v_request_state GROUP BY state ORDER BY state")
+        + f"; on hold {held}",
+        "Flights:   " + _counts(db, "SELECT status, COUNT(*) FROM flights GROUP BY status ORDER BY status"),
+        "Delivered: " + delivered,
+        "Lost:      " + ("; ".join(losses) or "nothing"),
+        "Stock:     " + ", ".join(stock),
+        "Spools:    " + ", ".join(spools),
+        "Drones:    " + _counts(db, "SELECT status, COUNT(*) FROM fleet GROUP BY status ORDER BY status"),
+    ]
+    return "```\n" + "\n".join(lines) + "\n```"

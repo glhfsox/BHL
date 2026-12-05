@@ -34,6 +34,8 @@ COMMANDS = {
     "release": "Put a held or skipped request back in the queue: /release R-12",
     "drone": "Bring a drone back or take it out: /drone D-3 ready|maintenance [reason]",
     "cancel": "Drop the round that waits for your reason",
+    "why": "Where a request or flight came from, step by step: /why R-12 or /why F-7",
+    "report": "The shift so far: requests, flights, delivered, lost, stock, drones",
 }
 HELP = "Commands:\n" + "\n".join(f"/{name} — {text}" for name, text in COMMANDS.items())
 NOT_READY = (
@@ -47,6 +49,7 @@ class DispatchAgent(Agent):
         self._tasks: set[asyncio.Task] = set()
         self._db: sqlite3.Connection | None = None
         self._waiting: dict[str, tuple] = {}  # session id -> (round, compose) while the operator types a reason
+        self._seen: dict[str, int] = {}  # session id -> the last event id whose flight card the operator has seen
 
     def on_connect(self, conn: Client) -> None:
         self._conn = conn
@@ -59,6 +62,11 @@ class DispatchAgent(Agent):
 
     async def new_session(self, cwd: str, **kwargs: Any) -> NewSessionResponse:
         session_id = uuid4().hex
+        try:  # flights that end from now on get a card; earlier ones are in /report
+            self._db = self._db or store.connect()
+            self._seen[session_id] = dispatch.last_event(self._db)
+        except sqlite3.Error:
+            pass  # not ready yet: the first command starts the count
         task = asyncio.create_task(self._advertise(session_id))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -106,7 +114,10 @@ class DispatchAgent(Agent):
         stop = "end_turn"
         try:
             self._db = self._db or store.connect()
+            self._seen.setdefault(session_id, dispatch.last_event(self._db))
+            await self._flight_cards(session_id, say)
             stop = await self._turn(session_id, text, say)
+            await self._flight_cards(session_id, say)  # flights that ended while the operator was deciding
         except store.Refused as refusal:
             await say(f"Refused by the store: {refusal}.")
         except KBError as error:
@@ -118,6 +129,11 @@ class DispatchAgent(Agent):
             traceback.print_exc()  # stderr, never stdout
             await say(f"Internal error, the command was not finished: {error!r}.")
         return PromptResponse(stop_reason=stop)
+
+    async def _flight_cards(self, session_id: str, say) -> None:
+        cards, self._seen[session_id] = dispatch.reports(self._db, self._seen[session_id])
+        for text in cards:
+            await say(text)
 
     async def _turn(self, session_id: str, text: str, say) -> str:
         db, ask = self._db, partial(self._ask, session_id)
@@ -149,6 +165,10 @@ class DispatchAgent(Agent):
             await say(dispatch.release(db, arg))
         elif command == "/drone":
             await say(dispatch.drone(db, arg))
+        elif command == "/why":
+            await say(dispatch.why(db, arg))
+        elif command == "/report":
+            await say(dispatch.report(db))
         elif command == "/cancel":
             await say("No round is waiting.")
         else:

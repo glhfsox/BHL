@@ -52,6 +52,11 @@ def _row(db, r, params: dict, now: datetime) -> dict:
     waiting = int((now - received).total_seconds() // 60)
     # The level is that of what is still to send: tourniquets already in the air do not keep water on top.
     levels = [i for i in items if i["still_needed"]]
+    last_loss = db.execute(
+        "SELECT flight_id, cause, at_km FROM flights WHERE status = 'lost' AND dest_x_km = ? AND dest_y_km = ?"
+        " ORDER BY ended_at DESC, flight_id DESC LIMIT 1",
+        (r["x_km"], r["y_km"]),
+    ).fetchone()
     shown = ("sku", "name", "urgency", "points", "unit", "unit_weight_kg", "requested", "delivered", "in_flight", "still_needed")
     return {
         "request_id": r["id"],
@@ -67,6 +72,7 @@ def _row(db, r, params: dict, now: datetime) -> dict:
         "score": score(levels, r["casualties"], waiting, params) if levels else None,  # None: nothing left to send
         "lost_flights": r["lost_flights"],  # to this place
         "loss_limit_reached": r["lost_flights"] >= params["loss_limit"]["value_num"],
+        "last_loss": dict(last_loss) if last_loss else None,  # {flight_id, cause, at_km} of the latest one
         "items": [{key: i[key] for key in shown} for i in items],
         "inbox": [m["inbox_id"] for m in db.execute(
             "SELECT inbox_id FROM request_messages WHERE request_id = ? ORDER BY inbox_id", (r["id"],))],
@@ -99,6 +105,25 @@ def skipped(db, request_id: str) -> bool:
     """Whether "Skip for now" still hides this existing request from the queue."""
     sql = f"SELECT {_SKIPPED} FROM requests r WHERE r.id = ?"
     return bool(db.execute(sql, (_skip_start(datetime.now(UTC)), request_id)).fetchone()[0])
+
+
+def to_hold_for_losses(db) -> list[tuple[str, int]]:
+    """(request id, flights lost to its place) for every request the loss limit should stop (OVERVIEW A5).
+
+    Not closed, not held, its place has reached `loss_limit`, and the operator has not released it since the last loss
+    there: /release is their explicit decision to try again, and a further loss needs a new one.
+    """
+    sql = """WITH lost AS (SELECT r.id, COUNT(*) AS n, MAX(e.id) AS last_id
+                             FROM requests r JOIN v_request_state s ON s.request_id = r.id
+                             JOIN flights f ON f.status = 'lost' AND f.dest_x_km = r.x_km AND f.dest_y_km = r.y_km
+                             JOIN events e ON e.flight_id = f.flight_id AND e.type = 'flight_report'
+                            WHERE s.state != 'closed' AND NOT s.held
+                            GROUP BY r.id)
+             SELECT id, n FROM lost
+              WHERE n >= ? AND NOT EXISTS (SELECT 1 FROM events u WHERE u.request_id = lost.id
+                                              AND u.type = 'request_released' AND u.id > lost.last_id)
+              ORDER BY id"""
+    return [tuple(row) for row in db.execute(sql, (_params(db)["loss_limit"]["value_num"],))]
 
 
 def history(db, request_ids: list[str], last: int = 3) -> dict[str, list[dict]]:

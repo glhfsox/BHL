@@ -20,6 +20,10 @@ Local agents. Owners: glhfsox (dispatch agent, operator flow), oshuptar (intake 
 | `/release R-12` | puts a held or skipped request back in the queue |
 | `/drone D-3 ready\|maintenance [reason]` | brings a drone back or takes it out |
 | `/cancel` | drops the round that waits for a reason |
+| `/why R-12` or `/why F-7` | the chain behind a request: its messages, the fields with their quotes, then every event (proposal with score terms and checks and their `kb_ref`, decisions, flights, reports), each with its event id and hash |
+| `/report` | the shift so far, from the whole store: requests by state, flights by status, what was delivered and lost, stock, spools, drones |
+
+When a flight ends or goes overdue, the operator's next command first shows its card (the agent remembers, per session, the last event it showed; flights that ended before the session started are in `/report`). On every command the agent also holds, through the store (`request_held`, reason `agent: 2 flights lost to this place`), each request that is not closed and whose place has reached the knowledge base's `loss_limit`, unless the operator has released it since the last loss there: `/release` is the explicit decision to try again, and a further loss needs a new one. A proposal for a place with lost flights shows the last one on the card.
 
 Events the agent writes: [contracts/ai/events.md](../contracts/ai/events.md). Code: `agent/dispatch.py` (the round and the commands, no ACP), `agent/card.py` (card text), `agent/state.py` (reads), `agent/numbers.py` (score and flight checks, pure), `agent/round.py` (state machine), `agent/prompt.py` (what the model reads: rules, snapshot, check text), `agent/model.py` (the Ollama tool loop).
 
