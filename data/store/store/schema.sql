@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS requests (
   clarification   TEXT,                            -- draft question when status = needs_clarification
   held_at         TEXT,                            -- set by hold_request, cleared by release_request (#33)
   held_reason     TEXT,
+  split_from      TEXT REFERENCES requests(id),    -- set by split_and_approve (#40)
   received_at     TEXT NOT NULL,                   -- first message
   updated_at      TEXT NOT NULL,                   -- last change by intake (#33: ends a "skip" early)
   CHECK ((x_km IS NULL) = (y_km IS NULL))
@@ -32,6 +33,16 @@ CREATE TABLE IF NOT EXISTS request_items (
   sku        TEXT NOT NULL REFERENCES items(sku),
   requested  INTEGER NOT NULL CHECK (typeof(requested) = 'integer' AND requested > 0),
   quote      TEXT NOT NULL,                        -- no quote, no field
+  PRIMARY KEY (request_id, sku)
+);
+
+-- Items named without a quantity ("and some water", #40). Never count toward
+-- need or stock; split_and_approve moves them to a new request.
+CREATE TABLE IF NOT EXISTS request_unclear_items (
+  request_id TEXT NOT NULL REFERENCES requests(id),
+  sku        TEXT NOT NULL REFERENCES items(sku),
+  quote      TEXT NOT NULL,                        -- 'and some water'
+  question   TEXT NOT NULL,                        -- 'How much water?'
   PRIMARY KEY (request_id, sku)
 );
 

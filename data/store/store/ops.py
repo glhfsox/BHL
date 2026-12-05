@@ -21,15 +21,16 @@ class Refused(Exception):
 # Requests (intake) ------------------------------------------------------------
 
 REQUEST_FIELDS = ("status", "sender", "sender_quote", "x_km", "y_km", "location_source", "location_note",
-                  "casualties", "casualties_quote", "clarification")
+                  "casualties", "casualties_quote", "clarification", "split_from")
 
 
 def save_request(conn, request, inbox_id=None):
     """Create a request or update it (a repeat from the same sender, I3).
 
-    `request`: {"id", "status", "items": [{"sku", "requested", "quote"}], ...REQUEST_FIELDS}.
-    On update only the keys present are changed; "items", when present,
-    replaces the whole item list. When `inbox_id` is given, that inbox row is
+    `request`: {"id", "status", "items": [{"sku", "requested", "quote"}],
+    "unclear_items": [{"sku", "quote", "question"}], ...REQUEST_FIELDS}.
+    On update only the keys present are changed; "items" or "unclear_items",
+    when present, replaces that whole list. When `inbox_id` is given, that inbox row is
     linked and marked done in the same transaction (#35). The event carries the
     request as saved, so /why can show the version a proposal used.
     Returns "created" or "updated"."""
@@ -37,6 +38,9 @@ def save_request(conn, request, inbox_id=None):
     for i in request.get("items", []):
         if not _count(i.get("requested")):
             raise Refused("bad_quantity", f"{i.get('sku')}: {i.get('requested')!r}")
+    twice = {i["sku"] for i in request.get("items", [])} & {u["sku"] for u in request.get("unclear_items", [])}
+    if twice:
+        raise Refused("item_twice", ", ".join(sorted(twice)))
     t = now()
     with tx(conn):
         exists = conn.execute("SELECT 1 FROM requests WHERE id = ?", (rid,)).fetchone()
@@ -46,6 +50,8 @@ def save_request(conn, request, inbox_id=None):
                          (*fields.values(), t, rid))
             if "items" in request:
                 conn.execute("DELETE FROM request_items WHERE request_id = ?", (rid,))
+            if "unclear_items" in request:
+                conn.execute("DELETE FROM request_unclear_items WHERE request_id = ?", (rid,))
         else:
             fields = {k: request.get(k) for k in REQUEST_FIELDS}
             fields["casualties"] = fields["casualties"] or 0
@@ -54,15 +60,61 @@ def save_request(conn, request, inbox_id=None):
                          (rid, *fields.values(), request.get("received_at") or t, t))
         conn.executemany("INSERT INTO request_items (request_id, sku, requested, quote) VALUES (?, ?, ?, ?)",
                          [(rid, i["sku"], i["requested"], i["quote"]) for i in request.get("items", [])])
+        conn.executemany("INSERT INTO request_unclear_items (request_id, sku, quote, question) VALUES (?, ?, ?, ?)",
+                         [(rid, u["sku"], u["quote"], u["question"]) for u in request.get("unclear_items", [])])
         if inbox_id is not None:
             conn.execute("INSERT OR IGNORE INTO request_messages (request_id, inbox_id) VALUES (?, ?)", (rid, inbox_id))
             conn.execute("UPDATE inbox SET status = 'done', processed_at = ? WHERE id = ?", (t, inbox_id))
         kind = "updated" if exists else "created"
-        saved = dict(conn.execute(f"SELECT {', '.join(REQUEST_FIELDS)} FROM requests WHERE id = ?", (rid,)).fetchone())
-        saved["items"] = [dict(r) for r in conn.execute(
-            "SELECT sku, requested, quote FROM request_items WHERE request_id = ? ORDER BY sku", (rid,))]
-        append_event(conn, f"request_{kind}", request_id=rid, payload={"inbox_id": inbox_id, "request": saved})
+        append_event(conn, f"request_{kind}", request_id=rid,
+                     payload={"inbox_id": inbox_id, "request": _saved_request(conn, rid)})
     return kind
+
+
+def split_and_approve(conn, request_id, drone_id, spool_type_id, cargo, payload=None):
+    """#40: send the clear part of a `needs_clarification` request. The unclear
+    items, the question, the sender, the location and `received_at` move to a
+    new `needs_clarification` request ("R-12.1", `split_from` = R-12); R-12
+    becomes `open` and the flight is approved exactly as in `approve_flight`.
+    One transaction: any refusal there undoes the split too.
+    Returns {"flight_id", "new_request_id"}."""
+    with tx(conn):
+        req = conn.execute("SELECT * FROM requests WHERE id = ?", (request_id,)).fetchone()
+        if not req:
+            raise Refused("unknown_request", request_id)
+        if req["status"] != "needs_clarification":
+            raise Refused("not_needs_clarification", request_id)
+        if req["held_at"] is not None:
+            raise Refused("request_held", request_id)
+        if req["x_km"] is None:
+            raise Refused("no_location", request_id)
+        if not conn.execute("SELECT 1 FROM request_items WHERE request_id = ?", (request_id,)).fetchone():
+            raise Refused("no_clear_items", request_id)
+        moved = [r["sku"] for r in conn.execute(
+            "SELECT sku FROM request_unclear_items WHERE request_id = ? ORDER BY sku", (request_id,))]
+        if not moved:
+            raise Refused("nothing_unclear", request_id)
+
+        n = 1
+        while conn.execute("SELECT 1 FROM requests WHERE id = ?", (f"{request_id}.{n}",)).fetchone():
+            n += 1
+        new_id, t = f"{request_id}.{n}", now()
+        copied = ("sender", "sender_quote", "x_km", "y_km", "location_source", "location_note",
+                  "casualties", "casualties_quote", "clarification")
+        conn.execute(f"INSERT INTO requests (id, status, {', '.join(copied)}, split_from, received_at, updated_at) "
+                     f"VALUES (?, 'needs_clarification', {', '.join('?' * len(copied))}, ?, ?, ?)",
+                     (new_id, *(req[k] for k in copied), request_id, req["received_at"], t))
+        conn.execute("UPDATE request_unclear_items SET request_id = ? WHERE request_id = ?", (new_id, request_id))
+        conn.execute("INSERT INTO request_messages (request_id, inbox_id) "
+                     "SELECT ?, inbox_id FROM request_messages WHERE request_id = ?", (new_id, request_id))
+        conn.execute("UPDATE requests SET status = 'open', clarification = NULL, updated_at = ? WHERE id = ?",
+                     (t, request_id))
+        append_event(conn, "request_created", request_id=new_id,
+                     payload={"inbox_id": None, "request": _saved_request(conn, new_id)})
+        append_event(conn, "request_split", request_id=request_id,
+                     payload={"new_request_id": new_id, "moved_skus": moved})
+        flight_id = approve_flight(conn, request_id, drone_id, spool_type_id, cargo, payload)
+    return {"flight_id": flight_id, "new_request_id": new_id}
 
 
 def hold_request(conn, request_id, reason=""):
@@ -230,6 +282,16 @@ def report_flight(conn, report):
 
 
 # Helpers ----------------------------------------------------------------------
+
+def _saved_request(conn, rid):
+    """The request as stored, for event payloads (/why shows the version used)."""
+    saved = dict(conn.execute(f"SELECT {', '.join(REQUEST_FIELDS)} FROM requests WHERE id = ?", (rid,)).fetchone())
+    saved["items"] = [dict(r) for r in conn.execute(
+        "SELECT sku, requested, quote FROM request_items WHERE request_id = ? ORDER BY sku", (rid,))]
+    saved["unclear_items"] = [dict(r) for r in conn.execute(
+        "SELECT sku, quote, question FROM request_unclear_items WHERE request_id = ? ORDER BY sku", (rid,))]
+    return saved
+
 
 def _count(q, allow_zero=False):
     """A whole number of units: int (not bool), > 0 or >= 0."""

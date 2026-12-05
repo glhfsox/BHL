@@ -6,7 +6,7 @@ from pathlib import Path
 
 from store import (Refused, append_event, approve_flight, connect, events_after, hold_request, init_db,
                    mark_overdue, release_request, report_flight, save_request, seed, set_drone_status,
-                   start_flight, verify_chain)
+                   split_and_approve, start_flight, verify_chain)
 
 HERE = Path(__file__).parent
 SEED = json.loads((HERE.parent / "seed" / "demo.json").read_text())
@@ -16,8 +16,14 @@ R12 = {"id": "R-12", "status": "open", "sender": "Birch-2", "x_km": 4.2, "y_km":
        "items": [{"sku": "tourniquet", "requested": 6, "quote": "need six tourniquets"},
                  {"sku": "water_l", "requested": 4, "quote": "four litres of water"}]}
 
+# #40: six tourniquets and "some water" (no quantity yet).
+R20 = {"id": "R-20", "status": "needs_clarification", "sender": "Birch-2", "x_km": 4.2, "y_km": 6.1,
+       "location_source": "landmark", "casualties": 2, "clarification": "How much water?",
+       "items": [{"sku": "tourniquet", "requested": 6, "quote": "six tourniquets"}],
+       "unclear_items": [{"sku": "water_l", "quote": "and some water", "question": "How much water?"}]}
 
-class StoreTest(unittest.TestCase):
+
+class StoreCase(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.db = connect(Path(self.dir.name) / "bhl.db")
@@ -37,6 +43,9 @@ class StoreTest(unittest.TestCase):
 
     def state(self, rid="R-12"):
         return self.one("SELECT * FROM v_request_state WHERE request_id = ?", rid)
+
+
+class StoreTest(StoreCase):
 
     def stock(self, sku):
         return self.one("SELECT on_hand FROM v_stock WHERE sku = ?", sku)["on_hand"]
@@ -286,6 +295,99 @@ class StoreTest(unittest.TestCase):
         row = self.one("SELECT l.x_km, l.y_km FROM landmark_aliases a JOIN landmarks l USING (name) WHERE a.alias = ?",
                        "the tree line")
         self.assertEqual((row["x_km"], row["y_km"]), (4.2, 6.1))
+
+
+
+class SplitTest(StoreCase):
+    def setUp(self):
+        super().setUp()
+        self.db.execute("INSERT INTO inbox (id, text, received_at) VALUES (20, 'six tourniquets and some water', '2026-12-05T16:30:00Z')")
+        save_request(self.db, {**R20, "received_at": "2026-12-05T16:30:00Z"}, inbox_id=20)
+
+    def refused(self, reason, *args, rid="R-20"):
+        events = self.one("SELECT COUNT(*) FROM events")[0]
+        with self.assertRaises(Refused) as e:
+            split_and_approve(self.db, rid, *(args or ("D-1", "spool-10km", {"tourniquet": 2})))
+        self.assertEqual(e.exception.reason, reason)
+        self.assertEqual(self.one("SELECT COUNT(*) FROM events")[0], events)
+
+    def test_unclear_items_saved_and_replaced(self):
+        rows = self.db.execute("SELECT sku, question FROM request_unclear_items WHERE request_id = 'R-20'").fetchall()
+        self.assertEqual([tuple(r) for r in rows], [("water_l", "How much water?")])
+        save_request(self.db, {"id": "R-20", "unclear_items": []})
+        self.assertIsNone(self.one("SELECT 1 FROM request_unclear_items WHERE request_id = 'R-20'"))
+        self.assertEqual(self.state("R-20")["planned_need"], 6)  # unclear items never count
+        with self.assertRaises(Refused) as e:
+            save_request(self.db, {"id": "R-21", "status": "open", "items": R20["items"],
+                                   "unclear_items": [{"sku": "tourniquet", "quote": "q", "question": "?"}]})
+        self.assertEqual(e.exception.reason, "item_twice")
+
+    def test_split_and_approve(self):
+        out = split_and_approve(self.db, "R-20", "D-1", "spool-10km", {"tourniquet": 6}, {"round_id": 3})
+        self.assertEqual(out["new_request_id"], "R-20.1")
+        self.assertEqual(self.state("R-20")["state"], "in_progress")
+        self.assertIsNone(self.one("SELECT clarification FROM requests WHERE id = 'R-20'")[0])
+        new = self.one("SELECT * FROM requests WHERE id = 'R-20.1'")
+        self.assertEqual((new["status"], new["split_from"], new["sender"], new["x_km"], new["casualties"],
+                          new["clarification"], new["received_at"]),
+                         ("needs_clarification", "R-20", "Birch-2", 4.2, 2, "How much water?", "2026-12-05T16:30:00Z"))
+        self.assertEqual(self.one("SELECT sku FROM request_unclear_items WHERE request_id = 'R-20.1'")[0], "water_l")
+        self.assertIsNone(self.one("SELECT 1 FROM request_unclear_items WHERE request_id = 'R-20'"))
+        self.assertIsNone(self.one("SELECT 1 FROM request_items WHERE request_id = 'R-20.1'"))
+        self.assertEqual(self.one("SELECT inbox_id FROM request_messages WHERE request_id = 'R-20.1'")[0], 20)
+        evs = self.db.execute("SELECT type, request_id, flight_id, payload FROM events ORDER BY id DESC LIMIT 3").fetchall()[::-1]
+        self.assertEqual([(e["type"], e["request_id"]) for e in evs],
+                         [("request_created", "R-20.1"), ("request_split", "R-20"), ("proposal_approved", "R-20")])
+        self.assertEqual(json.loads(evs[1]["payload"]), {"new_request_id": "R-20.1", "moved_skus": ["water_l"]})
+        self.assertEqual(json.loads(evs[0]["payload"])["request"]["split_from"], "R-20")
+        self.assertEqual((evs[2]["flight_id"], json.loads(evs[2]["payload"])["round_id"]), (out["flight_id"], 3))
+        self.assertIsNone(verify_chain(self.db))
+
+    def test_refusal_in_approve_undoes_split(self):
+        set_drone_status(self.db, "D-1", "maintenance")
+        self.refused("drone_not_ready")
+        self.refused("over_need", "D-2", "spool-10km", {"tourniquet": 7})
+        self.assertEqual(self.state("R-20")["state"], "needs_clarification")
+        self.assertIsNone(self.one("SELECT 1 FROM requests WHERE id = 'R-20.1'"))
+        self.assertEqual(self.one("SELECT request_id FROM request_unclear_items")[0], "R-20")
+
+    def test_split_refusals(self):
+        self.refused("unknown_request", rid="R-99")
+        self.refused("not_needs_clarification", rid="R-12")
+        save_request(self.db, {"id": "R-22", "status": "needs_clarification", "clarification": "Where are you?",
+                               "items": R20["items"], "unclear_items": R20["unclear_items"]})
+        self.refused("no_location", rid="R-22")
+        save_request(self.db, {"id": "R-23", "status": "needs_clarification", "x_km": 1.0, "y_km": 1.0,
+                               "unclear_items": R20["unclear_items"]})
+        self.refused("no_clear_items", rid="R-23")
+        save_request(self.db, {"id": "R-24", "status": "needs_clarification", "x_km": 1.0, "y_km": 1.0,
+                               "items": R20["items"]})
+        self.refused("nothing_unclear", rid="R-24")
+        hold_request(self.db, "R-20")
+        self.refused("request_held")
+
+    def test_second_split_and_plain_approve(self):
+        split_and_approve(self.db, "R-20", "D-1", "spool-10km", {"tourniquet": 6})
+        self.refused("not_needs_clarification")  # the parent is open now
+        with self.assertRaises(Refused) as e:
+            approve_flight(self.db, "R-20.1", "D-2", "spool-10km", {"water_l": 1})
+        self.assertEqual(e.exception.reason, "request_not_open")
+        save_request(self.db, {"id": "R-20.1", "items": [{"sku": "water_l", "requested": 2, "quote": "two litres"}],
+                               "unclear_items": [{"sku": "bandage", "quote": "bandages", "question": "How many bandages?"}]})
+        self.assertEqual(split_and_approve(self.db, "R-20.1", "D-2", "spool-10km", {"water_l": 2})["new_request_id"],
+                         "R-20.1.1")
+
+
+class MigrationTest(unittest.TestCase):
+    def test_init_adds_split_from_to_old_file(self):
+        db = connect(":memory:")
+        db.executescript((HERE / "kb_stub.sql").read_text())
+        schema = (HERE.parent / "store" / "schema.sql").read_text(encoding="utf-8")
+        db.executescript("\n".join(l for l in schema.splitlines() if not l.lstrip().startswith("split_from")))
+        self.assertNotIn("split_from", {r["name"] for r in db.execute("PRAGMA table_info(requests)")})
+        init_db(db)
+        init_db(db)
+        self.assertIn("split_from", {r["name"] for r in db.execute("PRAGMA table_info(requests)")})
 
 
 if __name__ == "__main__":
