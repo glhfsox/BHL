@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
-from intake import prompt
+from intake import config, prompt
 
 # chat(messages, schema) -> the model's reply text. Tests pass a fake; the default calls Ollama.
 Chat = Callable[[list[dict], dict], str]
@@ -69,7 +69,9 @@ class ExtractionError(Exception):
 def ollama_chat(messages: list[dict], schema: dict) -> str:
     import ollama
 
-    client = ollama.Client(host=os.environ.get("OLLAMA_HOST", "http://localhost:11434"))
+    # No streaming: no byte arrives before the whole reply, so the read timeout bounds the whole call.
+    client = ollama.Client(host=os.environ.get("OLLAMA_HOST", "http://localhost:11434"),
+                           timeout=config.load().call_timeout_s)
     response = client.chat(
         model=os.environ.get("OLLAMA_MODEL", "qwen3:8b"),
         messages=messages,

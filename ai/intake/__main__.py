@@ -16,11 +16,12 @@ def main() -> int:
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
-    settings, db, strikes = config.load(), storage.connect(), {}
+    settings, db, state = config.load(), storage.connect(), loop.State()
     try:
         loop.run(stop, settings.poll_seconds, lambda: loop.tick(
-            db, max_tries=settings.max_tries, strikes=strikes, last_place_min=settings.last_place_min,
-            merge_window_min=settings.merge_window_min))
+            db, max_tries=settings.max_tries, state=state, last_place_min=settings.last_place_min,
+            merge_window_min=settings.merge_window_min, max_wait_s=settings.max_wait_s,
+            call_timeout_s=settings.call_timeout_s), wait=lambda: state.wait(settings.poll_seconds))
     finally:
         db.close()
     return 0

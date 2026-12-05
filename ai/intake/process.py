@@ -1,9 +1,13 @@
 """One message → a validated draft request, with retries: extract, validate, and on a model error ask again.
 
 The model's rejected reply and the list of errors go back to it as two more chat turns. After `RETRIES` failed
-retries the message is `Failed` (the inbox row becomes `failed` for manual entry). An Ollama connection error is not
-caught here: the row stays `pending` and is tried again later (T8).
+retries the message is `Failed` (the inbox row becomes `failed` for manual entry). A retry starts only if a whole call
+still fits before `deadline`. An error from the model call itself (Ollama down, a timeout) is not caught here: the loop
+decides (intake/loop.py).
 """
+
+import time
+from collections.abc import Callable
 
 from intake import prompt
 from intake.extract import Chat, ExtractionError, ollama_chat, parse, shape
@@ -13,12 +17,19 @@ RETRIES = 2
 
 
 def process(text: str, aliases: dict[str, str], chat: Chat = ollama_chat, retries: int = RETRIES,
-            variant: prompt.Variant = prompt.DEFAULT, catalog: dict[str, str] | None = None) -> Draft | Failed:
-    """`catalog` (sku → name) goes into the prompt when the variant lets the model pick the sku."""
+            variant: prompt.Variant = prompt.DEFAULT, catalog: dict[str, str] | None = None,
+            deadline: float | None = None, call_s: float = 0.0,
+            clock: Callable[[], float] = time.monotonic) -> Draft | Failed:
+    """`catalog` (sku → name) goes into the prompt when the variant lets the model pick the sku.
+
+    `deadline` (on `clock`) ends the retries: a retry starts only if a call of `call_s` seconds ends by then.
+    """
     model, schema = shape(variant)
     messages = prompt.messages(text, schema, variant, catalog)
     result = Failed([])
-    for _ in range(retries + 1):
+    for attempt in range(retries + 1):
+        if attempt and deadline is not None and clock() + call_s > deadline:
+            return Failed([*result.errors, "no time left for another try"])
         reply = chat(messages, schema)
         try:
             result = validate(text, parse(reply, model), aliases, variant)
