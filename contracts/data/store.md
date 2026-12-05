@@ -33,6 +33,7 @@ fid = store.approve_flight(db, "R-12", "D-3", "spool-10km", {"tourniquet": 4})
 | `set_drone_status(db, drone_id, status, reason)` | agent | `ready` ↔ `maintenance` | `drone_ready` / `drone_unavailable` | `bad_status`, `unknown_drone`, `drone_lost`, `drone_busy` (in flight), `no_change` |
 | `approve_flight(db, request_id, drone_id, spool_type_id, cargo, payload=None)` → `flight_id` | agent | D3: request open or in progress, not held, has a location; each `sku` ≤ planned need and ≤ stock on hand; drone `ready`; spool on hand. Writes the flight, its cargo, sets the drone `in_flight`. `cargo` = `{sku: qty}`, qty a positive int; `payload` (e.g. `round_id`, `attempt`) is copied into the event | `proposal_approved` | `empty_cargo`, `bad_quantity`, `unknown_request`, `request_not_open`, `request_held`, `no_location`, `over_need`, `no_stock`, `unknown_drone`, `drone_not_ready`, `no_spool` |
 | `split_and_approve(db, request_id, drone_id, spool_type_id, cargo, payload=None)` → `{flight_id, new_request_id}` | agent | #40: sends the clear part of a `needs_clarification` request that has a location, at least one item with a quantity and at least one unclear item. The unclear items, `clarification`, sender, location, casualties and `received_at` go to a new `needs_clarification` request `<id>.<n>` (R-12.1) with `split_from` = the original and the same inbox links; the original becomes `open` and the flight is approved with all `approve_flight` checks. One transaction: any refusal undoes the split | `request_created` (new id), `request_split` (`{new_request_id, moved_skus}`), `proposal_approved` | `unknown_request`, `not_needs_clarification`, `request_held`, `no_location`, `no_clear_items`, `nothing_unclear`, then any `approve_flight` refusal |
+| `decide(db, proposal_id, decision, reason_text="", via="ide")` → `{flight_id}` (plus `new_request_id` for a split) on approve; `{}` or `{unchanged: why}` on a rejection | agent (IDE chat), a UI through `python -m store decide` | #71: the operator's decision on an open proposal, the one place it is written. `proposal_id` is the `id` of a `proposal_made` event; the request, drone, spool, cargo and numbers are read from that event. `decision`: `approve` → `approve_flight`, or `split_and_approve` when the card showed `needs_clarification`; `skip` · `drone_unavailable` · `hold` · `other` (`reason_text` required) → the rejection, then `hold_request` / `set_drone_status(…, "maintenance")`; when that follow-up is refused the rejection stands and `unchanged` says why. `via` (`ide` or `ui`) goes into the event | `proposal_approved`; `proposal_rejected` (then `request_held` / `drone_unavailable`); `proposal_refused` when the flight is refused (the refusal is then raised) | `bad_decision`, `unknown_proposal`, `already_decided` (detail: the closing event, its side and time); every `approve_flight` / `split_and_approve` refusal |
 | `start_flight(db, flight_id, expected_min, at=None)` | simulator | `approved → in_flight` | `flight_in_flight` | `unknown_flight`, `not_approved` |
 | `mark_overdue(db, flight_id, at=None)` | simulator | `in_flight → overdue` (F3) | `flight_overdue` | `unknown_flight`, `not_in_flight` |
 | `report_flight(db, report)` | simulator, operator | the end of a flight, OVERVIEW §5 shape. `delivered` with no `dropped` key means everything was dropped; `dropped: []` means nothing was. Drone goes `ready`, or `lost` | `flight_report` | `bad_outcome`, `bad_report` (source or qty), `unknown_flight`, `already_reported`, `over_loaded`, `dropped_not_delivered` |
@@ -52,6 +53,7 @@ Distance is the straight line from the post (`kb_params.post_x_km/post_y_km`, el
 | Stock | `v_stock`: `sku, initial_qty, on_hand, lost` |
 | Spools | `v_spools`: `spool_type_id, initial_qty, on_hand` |
 | Flights | `v_flights_live`: every `flights` column plus `sender`, `drone_type`, `cargo` (JSON `{sku: {loaded, dropped}}`) |
+| Proposals waiting for a decision (#71) | `store.open_proposals(db)`: the `proposal_made` events that are the newest event of their round (`payload.round_id`); the SQL is in [contracts/ai/events.md](../ai/events.md#from-a-ui-71). `store.closed_by(db, proposal_id)`: the event that closed one, or `None` while it is open |
 | Rejections of a request | `SELECT payload FROM events WHERE request_id = ? AND type = 'proposal_rejected'` |
 | Items waiting for a quantity (#40) | `SELECT sku, quote, question FROM request_unclear_items WHERE request_id = ?`; they never count in the views |
 | Last intake change ("skip" window) | `requests.updated_at`, or the `request_updated` event |
@@ -71,6 +73,28 @@ Success returns `{"requestId":"R-12"}`. New requests inherit the inbox receipt t
 Use `"mode":"repeat","requestId":"R-12"` to explicitly update an open request or one awaiting clarification. Omitted SKUs and the original request timestamp are preserved. A quantity supplied for a SKU replaces its previous quantity. A null quantity records an unclear item when there is no known quantity for that SKU.
 
 The store checks for `failed` and saves the request, message link, `done` status and event in one transaction. `request_created` and `request_updated` events carry `source: "operator"`, and manual item quotes use the marker `entered by operator`. Refusals return `{"error":"inbox_not_failed","message":""}` or another error tag. The local dashboard POST maps a stale inbox or repeat target to HTTP 409.
+
+## Decide a proposal from a UI
+
+`python -m store decide` takes one JSON object on stdin and returns one JSON object on stdout (#71). Run it from `data/store` using the shared `BHL_DB_PATH`. It calls `store.decide` with `via: "ui"`; the IDE chat makes the same call with `via: "ide"`.
+
+```json
+{"proposal_id": 412, "decision": "other", "reason_text": "the road is mined"}
+```
+
+`proposal_id` is the `id` of an open `proposal_made` event ([contracts/ai/events.md](../ai/events.md#from-a-ui-71)); `decision` is `approve`, `skip`, `drone_unavailable`, `hold` or `other`; `reason_text` is required for `other`.
+
+| Reply | When |
+|---|---|
+| `{"ok": true, "flight_id": "F-7"}` | approved; plus `"new_request_id": "R-12.1"` when the clear part of a `needs_clarification` request was sent |
+| `{"ok": true}` | rejected |
+| `{"ok": true, "unchanged": "already_held: R-12"}` | rejected, but the hold or the drone status change was refused; the rejection stands |
+| `{"error": "already_decided", "message": "proposal_rejected via ide at 2026-12-05T16:10:02Z"}` | the other side decided first, or the round ended: take the card off the screen |
+| `{"error": "drone_not_ready", "message": "D-1 is in_flight"}` | approved, but the flight was refused (any `approve_flight` refusal); `proposal_refused` is written and the agent proposes again |
+| `{"error": "bad_decision", "message": "'fly'"}`, `{"error": "unknown_proposal", "message": "99"}`, `{"error": "bad_json"}` | the call itself is wrong; nothing is written |
+| `{"error": "store_unavailable", "message": "database is locked"}` | the file was busy for more than 5 s, or is not initialised; nothing is written, try again |
+
+Every reply above comes with exit code 0: read `error`.
 
 ## Tables
 

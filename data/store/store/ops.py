@@ -218,6 +218,86 @@ def approve_flight(conn, request_id, drone_id, spool_type_id, cargo, payload=Non
     return flight_id
 
 
+# Operator decisions on proposals (IDE chat or a UI) ---------------------------------
+
+REJECTIONS = ("skip", "drone_unavailable", "hold", "other")
+_ROUND = "json_extract({}.payload, '$.round_id')"
+
+
+def closed_by(conn, proposal_id):
+    """The event that closed a proposal: the next event of its round (a decision,
+    a refusal or the round's end). None while the proposal is open."""
+    # shortcut: scans the events after the proposal; index payload.round_id if the log grows past a demo
+    return conn.execute(f"SELECT n.* FROM events e JOIN events n ON n.id > e.id AND {_ROUND.format('n')} = "
+                        f"{_ROUND.format('e')} WHERE e.id = ? ORDER BY n.id LIMIT 1", (proposal_id,)).fetchone()
+
+
+def open_proposals(conn):
+    """`proposal_made` events nobody has decided yet: each is the newest event of its round."""
+    return conn.execute(f"SELECT e.* FROM events e WHERE e.type = 'proposal_made' AND NOT EXISTS (SELECT 1 FROM "
+                        f"events n WHERE n.id > e.id AND {_ROUND.format('n')} = {_ROUND.format('e')}) "
+                        "ORDER BY e.id").fetchall()
+
+
+def decide(conn, proposal_id, decision, reason_text="", via="ide"):
+    """The operator's decision on an open proposal: the one place a decision is
+    written, whichever side made it (`via`: "ide" or "ui").
+
+    `proposal_id` is the id of a `proposal_made` event; the flight and its numbers
+    are read from that event, never from the caller. `decision` is "approve" or
+    one of REJECTIONS ("other" needs `reason_text`). Approve returns
+    {"flight_id"} (plus "new_request_id" for the clear part of a
+    needs_clarification request, #40); when the flight is refused,
+    `proposal_refused` is written and the refusal raised. A rejection writes
+    `proposal_rejected`, then holds the request or takes the drone out; it
+    returns {} or {"unchanged": why} when that follow-up was refused (the
+    rejection stands)."""
+    if decision != "approve" and decision not in REJECTIONS:
+        raise Refused("bad_decision", repr(decision))
+    if not isinstance(reason_text, str) or (decision == "other" and not reason_text.strip()):
+        raise Refused("bad_decision", "other needs reason_text")
+    if type(proposal_id) is not int:  # from a UI's JSON: anything else would fail inside SQLite
+        raise Refused("unknown_proposal", repr(proposal_id))
+    with tx(conn):  # the open check and everything the decision writes: one transaction, so decided once
+        row = conn.execute("SELECT payload FROM events WHERE id = ? AND type = 'proposal_made'",
+                           (proposal_id,)).fetchone()
+        if not row:
+            raise Refused("unknown_proposal", str(proposal_id))
+        closed = closed_by(conn, proposal_id)
+        if closed:
+            side = json.loads(closed["payload"]).get("via")
+            raise Refused("already_decided", f"{closed['type']}{f' via {side}' if side else ''} at {closed['at']}")
+        made = {k: v for k, v in json.loads(row["payload"]).items() if k != "card"}
+        proposal = made["proposal"]
+        rid, flies = proposal["request_id"], (proposal["drone_id"], proposal["spool_type_id"], proposal["items"])
+        if decision != "approve":
+            append_event(conn, "proposal_rejected", request_id=rid,
+                         payload={"round_id": made["round_id"], "attempt": made["attempt"], "proposal": proposal,
+                                  "reason_tag": decision, "reason_text": reason_text, "via": via})
+            try:  # the rejection is logged first: it stands even when the store will not act on it
+                if decision == "hold":
+                    hold_request(conn, rid, "operator: hold")
+                elif decision == "drone_unavailable":
+                    set_drone_status(conn, proposal["drone_id"], "maintenance", "operator: unavailable")
+            except Refused as refusal:  # both refuse before they write anything
+                return {"unchanged": str(refusal)}
+            return {}
+        facts = {**{k: v for k, v in made.items() if k != "proposal"}, "via": via}
+        conn.execute("SAVEPOINT approval")
+        try:
+            # the state the card showed: answered meanwhile means a refusal, not a different flight
+            if any(c.get("check") == "request" and c.get("state") == "needs_clarification"
+                   for c in made.get("checks", [])):
+                return split_and_approve(conn, rid, *flies, payload=facts)
+            return {"flight_id": approve_flight(conn, rid, *flies, payload=facts)}
+        except Refused as refusal:
+            conn.execute("ROLLBACK TO approval")  # undoes a split too; the refusal is committed: it closes the proposal
+            append_event(conn, "proposal_refused", request_id=rid,
+                         payload={**made, "via": via, "refusal": refusal.reason, "detail": refusal.detail})
+            refused = refusal
+    raise refused
+
+
 def start_flight(conn, flight_id, expected_min, at=None):
     """Simulator: the drone took off."""
     at = at or now()

@@ -3,9 +3,11 @@
 No ACP here. The caller gives three functions: compose(db, round) returns the next proposal or None (the model, or a
 list from a file in tests), ask(title) returns the operator's option id (None when the dialog was cancelled) and
 done(ok), awaited once an approval was carried out or refused, say(text) writes to the chat. Events this module
-appends: contracts/ai/events.md.
+appends: contracts/ai/events.md. A decision is written by store.decide, the same call a UI makes (#71): while a card
+waits for the click here, the other side may decide it, and the round then goes on from what was recorded.
 """
 
+import asyncio
 import json
 from uuid import uuid4
 
@@ -28,6 +30,9 @@ ENDINGS = {
     State.NOTHING: "Nothing to propose.",
     State.CANCELLED: "Round cancelled.",
 }
+POLL_SECONDS = 1.0  # how often an open card looks for a decision made on the other side
+SIDES = {"ui": "the UI", "ide": "the IDE chat"}  # `via` of a decision -> how the chat names that side
+ELSEWHERE = "decided elsewhere"  # instead of an option id: the other side closed the proposal first
 SHAPE = 'a proposal is {"request_id": str, "drone_id": str, "spool_type_id": str, "items": {sku: quantity}}'
 
 
@@ -64,9 +69,10 @@ def shaped(proposal) -> dict:
     return {key: proposal[key] for key in (*ids, "items")}
 
 
-async def next_round(db, compose, ask, say) -> Round:
+async def next_round(db, compose, ask, say, via: str = "ide") -> Round:
+    """via: the side that asked for the round, "ide" or "ui" (agent.cli)."""
     round = Round(uuid4().hex[:8])
-    store.append_event(db, "round_started", payload={"round_id": round.id})
+    store.append_event(db, "round_started", payload={"round_id": round.id, "via": via})
     await play(db, round, compose, ask, say)
     return round
 
@@ -92,73 +98,130 @@ async def play(db, round: Round, compose, ask, say) -> None:
             continue
         request = state.request(db, proposal["request_id"])
         facts = {"round_id": round.id, "attempt": round.attempt, "score": request["score"], **result}
-        store.append_event(db, "proposal_made", request_id=request["request_id"], payload={**facts, "proposal": proposal})
         on_hand = {item["sku"]: item["on_hand"] for item in state.stock(db)["items"]}
         rid = request["request_id"]
         place = f"{queue.index(rid) + 1} of {len(queue)}" if rid in queue else "not in the queue"
-        await say(card(request, proposal, result, on_hand, f"{round.attempt} of 3", place))
+        text = card(request, proposal, result, on_hand, f"{round.attempt} of 3", place)
+        # the card text goes in the event: a UI shows the operator exactly what the IDE chat shows
+        shown = store.append_event(db, "proposal_made", request_id=rid, payload={**facts, "proposal": proposal, "card": text})
+        await say(text)
         title = f"Send to {plain(request['sender'] or rid)} with {proposal['drone_id']}"
         if bad := failed(result):
             title += f" — {len(bad)} checks FAILED: {', '.join(bad)}"
-        choice, done = await ask(title)
-        if choice == "approve":
-            flight, waits = None, ""
-            flies = (db, rid, proposal["drone_id"], proposal["spool_type_id"], proposal["items"])
+        choice, done = await _answer(db, shown, ask(title))
+        if choice == "other":
+            round.reject("other")
+            await say("Why not? Type the reason, or /cancel to drop the round.")
+            return
+        mine, done = None, done if choice == "approve" else None  # ask() has closed every other dialog itself
+        if choice in OPTIONS:
             try:
-                # the state the card showed: an answer that came meanwhile is a refusal, and the model looks again
-                if request["state"] == "needs_clarification":
-                    split = store.split_and_approve(*flies, payload=facts)
-                    flight, waits = split["flight_id"], f" The unclear items wait in {split['new_request_id']}."
-                else:
-                    flight = store.approve_flight(*flies, payload=facts)
-            except store.Refused as refusal:
-                payload = {**facts, "proposal": proposal, "refusal": refusal.reason, "detail": refusal.detail}
-                store.append_event(db, "proposal_refused", request_id=rid, payload=payload)
-                await say(f"The store refused this flight ({refusal}). It costs no attempt.")
-                changed = state.request(db, rid)["state"] != request["state"]  # the same flight may pass now
-                round.refused(f"The store refused {json.dumps(proposal)}: {refusal}", remember=not changed)
-                continue
-            finally:
-                await done(flight is not None)
-            round.approve()
-            await say(f"Approved: flight {flight} created.{waits}")
-        elif choice in OPTIONS:
-            round.reject(choice)
-            if round.state is State.AWAITING_REASON:
-                await say("Why not? Type the reason, or /cancel to drop the round.")
-                return
-            await _rejected(db, round, say)
-        else:  # the dialog was cancelled, or the client sent an option that does not exist
-            round.cancel()
+                mine = await _decide(db, shown, choice, "", say)
+            except BaseException:
+                if done:
+                    await done(False)
+                raise
+        elif choice != ELSEWHERE and not store.closed_by(db, shown):
+            round.cancel()  # the dialog was cancelled, or the client sent an option that does not exist
+            break  # had the other side decided just before, that would stand: _apply below
+        await _apply(db, round, shown, mine, done, say)
     await _ended(db, round, say)
+
+
+async def _answer(db, proposal_id: int, asking) -> tuple:
+    """ask()'s answer, or (ELSEWHERE, None) as soon as the other side has closed the proposal: the dialog is withdrawn."""
+
+    async def closed() -> None:
+        while not store.closed_by(db, proposal_id):
+            await asyncio.sleep(POLL_SECONDS)
+
+    asking, closing = asyncio.ensure_future(asking), asyncio.ensure_future(closed())
+    try:
+        await asyncio.wait({asking, closing}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        clicked = asking.done()
+        asking.cancel()  # nothing to cancel once the operator has clicked
+        closing.cancel()
+    await asyncio.gather(asking, closing, return_exceptions=True)
+    if clicked:
+        return asking.result()
+    closing.result()  # raises what stopped the watch, e.g. a database error
+    return ELSEWHERE, None
+
+
+def _shown(db, round: Round) -> int:
+    """The event id of the round's last proposal: the card the operator is looking at."""
+    sql = "SELECT MAX(id) FROM events WHERE type = 'proposal_made' AND json_extract(payload, '$.round_id') = ?"
+    return db.execute(sql, (round.id,)).fetchone()[0]
+
+
+async def _decide(db, proposal_id: int, choice: str, text: str, say) -> dict | None:
+    """Record this side's decision. None when the proposal was closed without it: the other side decided first, or the
+    store refused the flight (store.decide has logged that); _apply reads either from the log."""
+    try:
+        done = store.decide(db, proposal_id, choice, text, via="ide")
+    except store.Refused as refusal:
+        if refusal.reason == "already_decided":
+            await say("This proposal was decided on the other side first: your answer is not recorded.")
+        elif not store.closed_by(db, proposal_id):
+            raise
+        return None
+    if "unchanged" in done:
+        await say(f"Rejection recorded, but the store changed nothing ({done['unchanged']}).")
+    return done
+
+
+async def _apply(db, round: Round, proposal_id: int, mine: dict | None, done, say) -> None:
+    """Move the round by the event that closed its proposal, whichever side wrote it. mine: what store.decide returned
+    to this side; done: the dialog's own ending, when this side clicked Approve."""
+    made = json.loads(db.execute("SELECT payload FROM events WHERE id = ?", (proposal_id,)).fetchone()["payload"])
+    event = store.closed_by(db, proposal_id)
+    payload, proposal = json.loads(event["payload"]), made["proposal"]
+    there = "" if mine is not None else f"Decided in {SIDES.get(payload.get('via'), 'another session')}: "
+    if done:  # this side's Approve dialog ends as what was recorded, also when the other side decided first
+        await done(event["type"] == "proposal_approved")
+    if event["type"] == "proposal_approved":
+        round.approve()
+        if mine is None:
+            await say(f"{there}approved, flight {event['flight_id']} created.")
+        else:
+            waits = f" The unclear items wait in {mine['new_request_id']}." if "new_request_id" in mine else ""
+            await say(f"Approved: flight {event['flight_id']} created.{waits}")
+    elif event["type"] == "proposal_rejected":
+        tag, words = payload["reason_tag"], payload["reason_text"]
+        round.reject(tag)
+        if tag == "other":
+            round.reason(words)
+        if there:
+            await say(f"{there}rejected ({tag}{': ' + plain(words) if words else ''}).")
+    elif event["type"] == "proposal_refused":
+        refusal = store.Refused(payload["refusal"], payload["detail"])
+        mine_too = payload.get("via") == "ide" and done is not None  # this side's own Approve: no "Decided in" prefix
+        await say(f"{'' if mine_too else there}The store refused this flight ({refusal}). It costs no attempt.")
+        before = next(c["state"] for c in made["checks"] if c["check"] == "request")  # the state the card showed
+        changed = state.request(db, proposal["request_id"])["state"] != before  # the same flight may pass now
+        round.refused(f"The store refused {json.dumps(proposal)}: {refusal}", remember=not changed)
+    else:  # round_ended: only this process ends its own round, so nothing is left to decide
+        round.cancel()
 
 
 async def reason(db, round: Round, text: str, compose, ask, say) -> None:
     """The operator's own words after "Other reason…"; then the round goes on."""
-    round.reason(text)
-    await _rejected(db, round, say)
+    shown = _shown(db, round)
+    if await _decide(db, shown, "other", text, say) is None:  # decided on the other side while the operator typed
+        round.reason_dropped()
+        await _apply(db, round, shown, None, None, say)
+    else:
+        round.reason(text)
     await play(db, round, compose, ask, say)
 
 
 async def cancel(db, round: Round, say) -> None:
+    if round.state is State.AWAITING_REASON and store.closed_by(db, _shown(db, round)):
+        round.reason_dropped()  # decided on the other side meanwhile: that stands, e.g. an approved flight
+        await _apply(db, round, _shown(db, round), None, None, say)
     round.cancel()
     await _ended(db, round, say)
-
-
-async def _rejected(db, round: Round, say) -> None:
-    last = round.rejected[-1]
-    proposal, tag = last["proposal"], last["tag"]
-    payload = {"round_id": round.id, "attempt": last["attempt"], "proposal": proposal, "reason_tag": tag}
-    store.append_event(
-        db, "proposal_rejected", request_id=proposal["request_id"], payload={**payload, "reason_text": last["text"]}
-    )
-    try:  # the decision is logged first: it stands even when the store will not act on it
-        if tag == "hold":
-            store.hold_request(db, proposal["request_id"], "operator: hold")
-        elif tag == "drone_unavailable":
-            store.set_drone_status(db, proposal["drone_id"], "maintenance", "operator: unavailable")
-    except store.Refused as refusal:
-        await say(f"Rejection recorded, but the store changed nothing ({refusal}).")
 
 
 async def _ended(db, round: Round, say) -> None:
@@ -280,13 +343,14 @@ def _event(e, p: dict) -> list[str]:
         return [f"request {kind[8:]} (inbox {p.get('inbox_id') or '-'})"]
     if kind == "request_split":
         return [f"split: the unclear items moved to {p.get('new_request_id')}"]
+    side = " in the UI" if p.get("via") == "ui" else ""  # the IDE chat is where /why is read: only the other side is named
     if kind == "proposal_rejected":
         words = f' "{plain(p["reason_text"])}"' if p.get("reason_text") else ""
-        return [f"operator rejected attempt {p.get('attempt')}: {p.get('reason_tag')}{words}"]
+        return [f"operator rejected attempt {p.get('attempt')}{side}: {p.get('reason_tag')}{words}"]
     if kind == "proposal_refused":
-        return [f"operator approved attempt {p.get('attempt')}, the store refused: {p.get('refusal')}"]
+        return [f"operator approved attempt {p.get('attempt')}{side}, the store refused: {p.get('refusal')}"]
     if kind == "proposal_approved":
-        return [f"operator approved attempt {p.get('attempt')} → flight {flight}"]
+        return [f"operator approved attempt {p.get('attempt')}{side} → flight {flight}"]
     if kind == "request_held":
         return [f"held: {plain(p.get('reason') or 'no reason given')}"]
     if kind == "request_released":
