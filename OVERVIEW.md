@@ -279,14 +279,7 @@ Thresholds marked "target" are proposals to confirm after the first measurement.
 
 **MVP:** one command post, one operator, text messages in English, one carrier (fiber drone), one flight serves one destination.
 
-**Later, in this order:**
-
-1. Voice input through whisper.cpp.
-2. Backup of the database file.
-3. Several operators: one host holds the database and a small server, the agents reach it over the local network.
-4. A second command post that exchanges events over a slow link.
-5. A trained classifier as a second urgency signal.
-6. Messages in Ukrainian.
+**Later:** see section 10.
 
 **Not doing:** Redis, cloud deployment, a plugin framework, routes with several stops, other carriers in code, letting the model set scores.
 
@@ -300,3 +293,49 @@ Thresholds marked "target" are proposals to confirm after the first measurement.
 - Several processes write to one SQLite file. We rely on WAL mode; not tested under load.
 - Not checked yet: how the JetBrains chat shows updates sent outside a prompt turn and short agent commands; tool calling in Ollama on the chosen model; whether the model and the IDE fit in 16 GB.
 - The loss limit (two per destination) and the thresholds in section 7 are first guesses.
+
+## 10. Possible extensions
+
+None of this is in the MVP. The order is the order we would build them in.
+
+### 1. Voice input
+
+whisper.cpp turns radio audio into text and writes it into `inbox`; the rest of the pipeline does not change. Recognised words are matched to the nearest item in the catalog. The log keeps both the audio file and the transcript.
+
+### 2. Backup
+
+The database file is the single point of failure. A job copies it to a second disk on a timer and before risky changes. The state can also be rebuilt from the event log.
+
+### 3. Several operators at one command post
+
+One host holds the database and a small server; the agents on the operators' laptops reach it over the local network. A SQLite file must not be shared as a network folder.
+
+- Approval is one transaction on the host, so two operators cannot take the same request, drone or stock. The second one gets a refusal and the next proposal.
+- Each operator gets proposals for their own drones.
+
+### 4. Sync between command posts
+
+Each post keeps its own database and works alone. Sync happens whenever a link exists.
+
+- **Exchange:** posts send each other the events the other has not seen ("everything after N"). Events are a few hundred bytes, so any slow channel works: a cable, a radio modem, a USB stick.
+- **Stock:** a post writes only its own stock; neighbours hold a read-only copy. There are no stock conflicts.
+- **Duplicates:** the same message heard by two posts becomes one request at exchange time: same sender, same items, received within about two minutes. The earlier one stays, so both posts pick the same one without talking.
+- **Ownership:** the post the message was addressed to serves it. Another post marks it "overheard" and proposes no flight without a handover or an operator's decision.
+- **No double delivery:** planned need counts flights from any post, so a neighbour sees what is already in the air.
+- **Shortage:** the planner sees the neighbour's stock and can propose handing the request over or splitting it.
+- **Link down:** each post acts on its own requests. A double delivery cannot be fully ruled out; the system shows it after the link is back.
+- **Freshness:** a neighbour's data is shown with its age ("post B, 12 minutes ago").
+
+### 5. Trained classifier
+
+A small classifier gives a second urgency signal. When it disagrees with the rules, the request goes to clarification. It never replaces the rules, because a probability explains nothing.
+
+### 6. Messages in Ukrainian
+
+Same pipeline; needs a model that reads Ukrainian well and a labelled set to measure it.
+
+### 7. Smaller ideas
+
+- **Minimum reserve:** stock below a set level is issued only with the operator's explicit decision.
+- **Place memory:** the last confirmed place of each sender, with its age; an old entry asks for confirmation.
+- **Other carriers:** a truck or a boat is another row of limits in the data and one more check function.
