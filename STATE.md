@@ -11,6 +11,7 @@ Format: `- DD-MM HH:MM · **what** — what changed for others. Affects: zones. 
 - 05-12 16:25 · **Project overview and zone split** — OVERVIEW.md is the single description of what we build: architecture, draft interfaces (request record, flight report, tables), owner per part, acceptance criteria. `ai/` is now shared by glhfsox and oshuptar; `data/` adds SviatoslavShpylovyi and holds the SQLite store and simulators; `backend/` is unused for now. Owners turn the draft interfaces into `contracts/` files before others code against them. Affects: ai, data, frontend. Where: OVERVIEW.md, .github/CODEOWNERS.
 
 ## spdsslg — data
+- 05-12 18:17 · **Draft contracts: `inbox`, knowledge base, item catalog** — DRAFT, keys are stable, columns may change. `inbox` with `status` pending/done/failed (#35); KB rules and numbers as tables `kb_sections` (+ `kb_fts`), `urgency_levels`, `items`, `item_aliases`, `kb_params`, `drone_types`, `spool_types`, each row with `kb_ref`; written only by `data/kb/load_kb.py` from `data/kb/*.md`. spdsslg owns the item catalog (#31). One SQLite file at `BHL_DB_PATH` (default `data/var/bhl.db`), all local, no Docker. Store tables join on `items.sku`, `drone_types.type_id`, `spool_types.type_id`. Affects: ai, data, frontend. Where: contracts/data/inbox.md, contracts/data/knowledge-base.md.
 
 ## SviatoslavShpylovyi — backend
 
