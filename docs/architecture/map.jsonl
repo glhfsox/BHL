@@ -2,7 +2,7 @@
 {"id":"knowledge_base","kind":"artifact","area":"data","out":["rule sections"],"purpose":"Rule files (kb/*.md) split into sections that the dispatch agent cites; loaded into the store"}
 {"id":"sqlite_store","kind":"store","area":"data","in":["radio messages","requests","flights","flight reports","rule sections"],"out":["state"],"purpose":"One SQLite file with inbox, requests, stock, fleet, flights, hash-chained events and knowledge-base sections"}
 {"id":"flight_simulator","kind":"service","area":"data","in":["approved flights"],"out":["flight reports"],"purpose":"Flies approved flights and writes a report (delivered, lost or returned) picked from predefined scenarios"}
-{"id":"intake_processor","kind":"service","area":"ai","in":["radio messages"],"out":["requests"],"purpose":"Turns each inbox message into a request with quoted fields; unclear messages go to clarification"}
+{"id":"intake_processor","kind":"service","area":"ai","in":["radio messages"],"out":["requests"],"purpose":"Turns each inbox message into a request with quoted fields; unclear messages go to clarification; a repeat from the same sender updates their open request"}
 {"id":"dispatch_agent","kind":"service","area":"ai","in":["state","operator commands"],"out":["proposals","decisions","report cards"],"purpose":"ACP agent over stdio: scores urgency, checks flight limits, proposes one delivery, records the operator's decision"}
 {"id":"ollama","kind":"external","purpose":"Local language model server shared by the intake processor and the dispatch agent"}
 {"id":"operator_ide","kind":"external","purpose":"JetBrains IDE chat where the operator runs commands and approves or rejects proposals"}

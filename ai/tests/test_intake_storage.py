@@ -35,10 +35,8 @@ def db(tmp_path):
     conn.close()
 
 
-def post(db, text=CLEAR["text"]) -> int:
-    return db.execute(
-        "INSERT INTO inbox (text, received_at) VALUES (?, '2026-12-05T16:02:11Z')", (text,)
-    ).lastrowid
+def post(db, text=CLEAR["text"], at="2026-12-05T16:02:11Z") -> int:
+    return db.execute("INSERT INTO inbox (text, received_at) VALUES (?, ?)", (text, at)).lastrowid
 
 
 def chat_with(*replies):
@@ -78,9 +76,7 @@ def test_ids_go_up_and_split_ids_do_not_count(db):
     post(db)
     loop.tick(db, chat)
     store.save_request(db, {"id": "R-7.1", "status": "open", "received_at": "2026-12-05T16:00:00Z"})
-    post(db)
-    loop.tick(db, chat)
-    assert storage.next_request_id(db) == "R-3"
+    assert storage.next_request_id(db) == "R-2"
 
 
 def test_model_that_never_gets_it_right_fails_the_row(db):
@@ -104,7 +100,8 @@ def test_ollama_down_leaves_the_row_pending_and_stops_the_tick(db):
     assert inbox(db, second)["attempts"] == 0
     chat, _ = chat_with(GOOD)  # Ollama is back: both go through, in order
     assert loop.tick(db, chat) == 2
-    assert [r[0] for r in db.execute("SELECT request_id FROM request_messages ORDER BY inbox_id")] == ["R-1", "R-2"]
+    # the same message twice from one sender: one request (T7)
+    assert [r[0] for r in db.execute("SELECT request_id FROM request_messages ORDER BY inbox_id")] == ["R-1", "R-1"]
 
 
 def test_crash_inside_the_save_leaves_no_done_row_and_no_request(db, monkeypatch):
@@ -221,11 +218,11 @@ def test_last_place_window_sender_and_source(db):
 
 def test_message_without_a_place_takes_the_recent_one_else_asks(db):
     placed(db, "R-1", at="2026-12-05T15:55:00Z")
-    post(db)  # received 16:02:11, 7 min later
-    loop.tick(db, chat_with(NO_PLACE)[0])
+    post(db)  # received 16:02:11, 7 min later; a merge window of 5 min keeps it a new request
+    loop.tick(db, chat_with(NO_PLACE)[0], merge_window_min=5)
     req = db.execute("SELECT * FROM requests WHERE id = 'R-2'").fetchone()
     assert (req["status"], req["x_km"], req["location_source"]) == ("open", 4.2, "last_place")
-    post(db)
+    post(db, at="2026-12-05T16:30:00Z")  # past every window
     loop.tick(db, chat_with(NO_PLACE)[0], last_place_min=5)
     req = db.execute("SELECT * FROM requests WHERE id = 'R-3'").fetchone()
     assert (req["status"], req["x_km"]) == ("needs_clarification", None)
