@@ -379,7 +379,8 @@ def test_the_second_loss_to_one_place_holds_every_request_there(db) -> None:
     store.approve_flight(db, "R-1", "D-1", "spool-10km", {"tourniquet": 2})
     lose(db, "F-1")
     (first,), seen = dispatch.reports(db, 0)
-    assert "FLIGHT LOST" in first and "back in the queue" in first and not state.request(db, "R-1")["held"]
+    assert "FLIGHT LOST" in first and not state.request(db, "R-1")["held"]
+    assert "Next:      back in the queue: /next proposes a retry and shows what changed" in first
     store.approve_flight(db, "R-1", "D-2", "spool-10km", {"tourniquet": 2})
     lose(db, "F-2")
     (card, note), seen = dispatch.reports(db, seen)
@@ -391,7 +392,8 @@ def test_the_second_loss_to_one_place_holds_every_request_there(db) -> None:
     assert not state.request(db, "R-1")["held"] and [r["request_id"] for r in state.queue(db)] == ["R-1"]
     operator = Operator("approve")
     play(db, operator, proposal(drone="D-3", tourniquet=2))
-    assert "Warning:   2 flights lost to this place (loss limit reached); last F-2 (fiber_break)" in operator.said[0]
+    warning = "Warning:   2 flights lost to this place (loss limit reached)\nChanged:   vs F-2 (fiber_break)\n"
+    assert warning + "           drone D-2 → D-3\n" in operator.said[0]
     lose(db, "F-3")
     (card,), _ = dispatch.reports(db, seen)
     assert "Next:      R-1 is on hold: 3 flights lost to its place." in card  # a further loss needs a new decision

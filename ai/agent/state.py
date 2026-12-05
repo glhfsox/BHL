@@ -64,10 +64,13 @@ def _row(db, r, params: dict, now: datetime) -> dict:
     # An item named without a quantity still counts (kb/triage.md#unclear-items).
     levels = [i for i in items if i["still_needed"]] + unclear
     last_loss = db.execute(
-        "SELECT flight_id, cause, at_km FROM flights WHERE status = 'lost' AND dest_x_km = ? AND dest_y_km = ?"
-        " ORDER BY ended_at DESC, flight_id DESC LIMIT 1",
+        "SELECT flight_id, cause, at_km, drone_id, spool_type_id FROM flights"
+        " WHERE status = 'lost' AND dest_x_km = ? AND dest_y_km = ? ORDER BY ended_at DESC, flight_id DESC LIMIT 1",
         (r["x_km"], r["y_km"]),
     ).fetchone()
+    if last_loss:
+        cargo = db.execute("SELECT sku, loaded FROM flight_cargo WHERE flight_id = ? ORDER BY sku", (last_loss["flight_id"],))
+        last_loss = dict(last_loss, items=dict(cargo.fetchall()))
     shown = ("sku", "name", "urgency", "points", "unit", "unit_weight_kg", "requested", "delivered", "in_flight", "still_needed")
     return {
         "request_id": r["id"],
@@ -83,7 +86,7 @@ def _row(db, r, params: dict, now: datetime) -> dict:
         "score": score(levels, r["casualties"], waiting, params) if levels else None,  # None: nothing left to send
         "lost_flights": r["lost_flights"],  # to this place
         "loss_limit_reached": r["lost_flights"] >= params["loss_limit"]["value_num"],
-        "last_loss": dict(last_loss) if last_loss else None,  # {flight_id, cause, at_km} of the latest one
+        "last_loss": last_loss,  # {flight_id, cause, at_km, drone_id, spool_type_id, items: {sku: loaded}} of the latest one
         "items": [{key: i[key] for key in shown} for i in items],
         "unclear": [{key: u[key] for key in ("sku", "quote", "question")} for u in unclear],  # never loaded
         "inbox": [m["inbox_id"] for m in db.execute(

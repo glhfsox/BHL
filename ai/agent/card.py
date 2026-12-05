@@ -28,7 +28,7 @@ def check_line(c: dict) -> str:
 def lost(flight: dict) -> str:
     """F-3 (fiber_break, at 6.1 km): flight_id, cause and at_km of a lost flight."""
     where = "" if flight["at_km"] is None else f", at {flight['at_km']:g} km"
-    return f"{flight['flight_id']} ({flight['cause'] or 'cause unknown'}{where})"
+    return f"{flight['flight_id']} ({plain(flight['cause'] or 'cause unknown')}{where})"  # cause: the operator's words too
 
 
 def amounts(load: dict) -> str:
@@ -65,7 +65,8 @@ def flight_card(kind: str, report: dict, flight: dict, cargo: dict, request: dic
     if held:
         lines.append(f"Next:      {held}")
     elif any(i["still_needed"] for i in request["items"]) and not request["held"]:
-        lines.append("Next:      back in the queue: /next plans a new flight")
+        then = "proposes a retry and shows what changed" if outcome == "lost" else "plans a new flight"
+        lines.append(f"Next:      back in the queue: /next {then}")
     return "```\n" + "\n".join(lines) + "\n```"
 
 
@@ -108,7 +109,15 @@ def card(request: dict, proposal: dict, result: dict, on_hand: dict, attempt: st
     lines += ["Checks:    " + first, *("           " + line for line in rest)]
     if request["lost_flights"]:
         limit = " (loss limit reached)" if request["loss_limit_reached"] else ""
-        lines.append(f"Warning:   {request['lost_flights']} flights lost to this place{limit}; last {lost(request['last_loss'])}")
+        loss = request["last_loss"]  # set whenever lost_flights is: the same flights
+        lines.append(f"Warning:   {request['lost_flights']} flights lost to this place{limit}")
+        lines.append(f"Changed:   vs {lost(loss)}")
+        for what, was, now in (
+            ("drone", loss["drone_id"], proposal["drone_id"]),
+            ("spool", loss["spool_type_id"], proposal["spool_type_id"]),
+            ("load", amounts(loss["items"]), amounts(dict(sorted(load.items())))),  # both by sku: same load, same text
+        ):
+            lines.append(f"           {what} same ({now})" if was == now else f"           {what} {was} → {now}")
     stock = ", ".join(f"{sku} {on_hand.get(sku, 0)} → {on_hand.get(sku, 0) - qty}" for sku, qty in load.items())
     inbox = ", ".join(map(str, request["inbox"])) or "none linked"
     lines.append(f"Sources:   inbox {inbox} · stock: {stock}")

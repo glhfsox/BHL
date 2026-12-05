@@ -1,5 +1,6 @@
 """The proposal card: what the operator reads, built from real rows of the test store."""
 
+import pytest
 import store
 from storekit import TOWER, proposal, request
 
@@ -75,6 +76,28 @@ def test_lost_flights_to_the_place_are_a_warning(db) -> None:
         flight = store.approve_flight(db, "R-1", drone, "spool-10km", {"tourniquet": 4})
         store.report_flight(db, {"flight_id": flight, "outcome": "lost", "cause": "fiber_break"})
     assert "Warning:   2 flights lost to this place (loss limit reached)" in show(db, proposal(drone="D-3", tourniquet=4))
+
+
+@pytest.mark.parametrize(
+    ("retry", "changed"),
+    [
+        (
+            proposal(drone="D-2", water_l=1, tourniquet=2),  # the same load, listed in another order
+            ["drone D-1 → D-2", "spool same (spool-10km)", "load same (2 tourniquet, 1 water_l)"],
+        ),
+        (
+            proposal(drone="D-2", spool="spool-5km", tourniquet=1),
+            ["drone D-1 → D-2", "spool spool-10km → spool-5km", "load 2 tourniquet, 1 water_l → 1 tourniquet"],
+        ),
+    ],
+)
+def test_a_retry_says_what_changed_since_the_last_loss(db, retry: dict, changed: list) -> None:
+    request(db, "R-1", tourniquet=4, water_l=2)
+    store.approve_flight(db, "R-1", "D-1", "spool-10km", {"tourniquet": 2, "water_l": 1})
+    store.report_flight(db, {"flight_id": "F-1", "outcome": "lost", "cause": "fiber_break", "at_km": 6.1})
+    lines = show(db, retry).splitlines()
+    at = lines.index("Warning:   1 flights lost to this place")
+    assert lines[at + 1 : at + 5] == ["Changed:   vs F-1 (fiber_break, at 6.1 km)", *("           " + c for c in changed)]
 
 
 def test_a_request_with_nothing_left_to_send(db) -> None:
