@@ -4,8 +4,6 @@ on:
   workflow_run:
     workflows: [pr]
     types: [completed]
-  pull_request_review:
-    types: [submitted]
   workflow_dispatch:  # re-run the bot on a PR by hand
     inputs:
       pr:
@@ -23,15 +21,13 @@ jobs:
     if: >-
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.pull_requests[0] &&
         github.event.workflow_run.head_repository.full_name == github.repository) ||
-      (github.event_name == 'pull_request_review' && github.event.review.state == 'approved' &&
-        github.event.pull_request.head.repo.full_name == github.repository) ||
       github.event_name == 'workflow_dispatch'
     concurrency:
-      group: auto-merge-${{ github.event.workflow_run.pull_requests[0].number || github.event.pull_request.number || inputs.pr }}
+      group: auto-merge-${{ github.event.workflow_run.pull_requests[0].number || inputs.pr }}
     runs-on: ubuntu-latest
     env:
-      PR: ${{ github.event.workflow_run.pull_requests[0].number || github.event.pull_request.number || inputs.pr }}
-      SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
+      PR: ${{ github.event.workflow_run.pull_requests[0].number || inputs.pr }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v6
