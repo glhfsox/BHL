@@ -65,8 +65,8 @@ def test_ollama_chat_sends_schema_temperature_and_model(monkeypatch):
     seen = {}
 
     class FakeClient:
-        def __init__(self, host):
-            seen["host"] = host
+        def __init__(self, host, timeout):
+            seen["host"], seen["timeout"] = host, timeout
 
         def chat(self, **kwargs):
             seen.update(kwargs)
@@ -75,8 +75,10 @@ def test_ollama_chat_sends_schema_temperature_and_model(monkeypatch):
     monkeypatch.setattr("ollama.Client", FakeClient)
     monkeypatch.setenv("OLLAMA_MODEL", "test-model")
     monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    monkeypatch.setenv("INTAKE_CALL_TIMEOUT_S", "7")
     assert ex.ollama_chat([{"role": "user", "content": "hi"}], ex.SCHEMA) == "{}"
     assert seen["host"] == "http://localhost:11434"
+    assert seen["timeout"] == 7.0  # a hung call ends (T8)
     assert seen["model"] == "test-model"
     assert seen["format"] == ex.SCHEMA
     assert seen["think"] is False

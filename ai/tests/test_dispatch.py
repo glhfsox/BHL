@@ -13,7 +13,7 @@ from agent.round import State
 
 class Operator:
     def __init__(self, *choices) -> None:
-        self.choices, self.asked, self.said = list(choices), [], []
+        self.choices, self.asked, self.said, self.closed = list(choices), [], [], []
 
     async def ask(self, title: str):
         self.asked.append(title)
@@ -21,7 +21,7 @@ class Operator:
         return (choice() if callable(choice) else choice), self.done
 
     async def done(self, ok: bool) -> None:
-        pass
+        self.closed.append(ok)  # how each Approve dialog ended
 
     async def say(self, text: str) -> None:
         self.said.append(text)
@@ -494,3 +494,116 @@ def test_report_sums_up_the_shift(db) -> None:
         "Drones:    1 lost, 2 ready",
     ]:
         assert line in text, line
+
+
+# #71: a UI decides the same proposals through store.decide ------------------------------------------------------------
+
+
+class Away(Operator):
+    """An operator who never clicks: the dialog stays open until the agent withdraws it."""
+
+    async def ask(self, title: str):
+        self.asked.append(title)
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.said.append("(dialog withdrawn)")
+            raise
+
+
+async def ui(db, *decisions) -> None:
+    """The other side: decides each proposal as it opens, the way `python -m store decide` does."""
+    for decision in decisions:
+        while not (waiting := store.open_proposals(db)):
+            await asyncio.sleep(0.01)
+        try:
+            store.decide(db, waiting[0]["id"], *decision, via="ui")
+        except store.Refused:  # the UI gets an error reply; the log has the refusal
+            pass
+
+
+def test_a_decision_from_the_ui_moves_the_open_round_on_without_a_click(db, monkeypatch) -> None:
+    monkeypatch.setattr(dispatch, "POLL_SECONDS", 0.01)
+    request(db, "R-1", tourniquet=2)
+    operator, compose = Away(), script(proposal(tourniquet=2), proposal(drone="D-2", tourniquet=2))
+
+    async def both() -> dispatch.Round:
+        decisions = ui(db, ("other", "D-1 is damaged"), ("approve",))
+        return (await asyncio.gather(dispatch.next_round(db, compose, operator.ask, operator.say), decisions))[0]
+
+    round = asyncio.run(asyncio.wait_for(both(), 10))
+    assert round.state is State.APPROVED and flights(db) == [("F-1", "R-1", "D-2", "approved")]
+    assert (round.rejected[0]["tag"], round.rejected[0]["text"]) == ("other", "D-1 is damaged")
+    log = events(db, *ROUND)
+    assert [(kind, payload.get("via")) for kind, payload in log] == [
+        ("round_started", "ide"), ("proposal_made", None), ("proposal_rejected", "ui"),
+        ("proposal_made", None), ("proposal_approved", "ui"), ("round_ended", None),
+    ]  # fmt: skip
+    assert log[1][1]["card"] == operator.said[0]  # a UI shows the operator what the IDE chat shows
+    assert operator.said[1:3] == ["(dialog withdrawn)", "Decided in the UI: rejected (other: D-1 is damaged)."]
+    assert operator.said[-1] == "Decided in the UI: approved, flight F-1 created."
+
+
+def test_a_click_after_the_other_sides_decision_is_not_recorded(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    request(db, "R-2", TOWER, tourniquet=1)
+
+    def late_approve() -> str:  # the UI skips the card, then the IDE operator clicks Approve on it
+        store.decide(db, store.open_proposals(db)[0]["id"], "skip", via="ui")
+        return "approve"
+
+    operator = Operator(late_approve, "approve")
+    round = play(db, operator, proposal(tourniquet=2), proposal("R-2", "D-2", tourniquet=1))
+    assert round.state is State.APPROVED and flights(db) == [("F-1", "R-2", "D-2", "approved")]
+    assert "decided on the other side first" in operator.said[1]
+    assert operator.said[2] == "Decided in the UI: rejected (skip)."
+    (_, rejected), (_, approved) = events(db, "proposal_rejected", "proposal_approved")
+    assert (rejected["via"], rejected["attempt"], approved["via"], approved["attempt"]) == ("ui", 1, "ide", 2)
+    assert "operator rejected attempt 1 in the UI: skip" in dispatch.why(db, "R-1")
+    assert "operator approved attempt 2 → flight F-1" in dispatch.why(db, "R-2")
+    assert operator.closed == [False, True]  # the first Approve dialog ends as failed, not left pending
+
+
+def test_a_dialog_closed_just_after_the_other_sides_approval_does_not_cancel_the_round(db) -> None:
+    request(db, "R-1", tourniquet=2)
+
+    def late_cancel() -> None:  # the UI approves, then the IDE dialog is closed (or agent.cli stops waiting)
+        store.decide(db, store.open_proposals(db)[0]["id"], "approve", via="ui")
+
+    operator = Operator(late_cancel)
+    round = play(db, operator, proposal(tourniquet=2))
+    assert round.state is State.APPROVED and flights(db) == [("F-1", "R-1", "D-1", "approved")]
+    assert events(db, "round_ended")[0][1]["state"] == "approved"
+    assert operator.said[-1] == "Decided in the UI: approved, flight F-1 created."
+
+
+def test_an_approval_from_the_ui_that_the_store_refuses_brings_the_next_proposal(db, monkeypatch) -> None:
+    monkeypatch.setattr(dispatch, "POLL_SECONDS", 0.01)
+    request(db, "R-1", tourniquet=2)
+    store.set_drone_status(db, "D-1", "maintenance")  # the card shows the failed drone check; the UI approves anyway
+    operator, compose = Away(), script(proposal(tourniquet=2), proposal(drone="D-2", tourniquet=2))
+
+    async def both() -> dispatch.Round:
+        decisions = ui(db, ("approve",), ("approve",))
+        return (await asyncio.gather(dispatch.next_round(db, compose, operator.ask, operator.say), decisions))[0]
+
+    round = asyncio.run(asyncio.wait_for(both(), 10))
+    assert round.state is State.APPROVED and flights(db) == [("F-1", "R-1", "D-2", "approved")]
+    refused = "Decided in the UI: The store refused this flight (drone_not_ready: D-1 is maintenance). It costs no attempt."
+    assert refused in operator.said and events(db, "proposal_approved")[0][1]["attempt"] == 1
+    assert [payload["via"] for _, payload in events(db, "proposal_refused", "proposal_approved")] == ["ui", "ui"]
+
+
+@pytest.mark.parametrize("finish", ["reason", "cancel"])
+def test_an_approval_from_the_ui_stands_while_the_ide_operator_types_a_reason(db, finish) -> None:
+    request(db, "R-1", tourniquet=2)
+    operator, compose = Operator("other"), script(proposal(tourniquet=2))
+    round = asyncio.run(dispatch.next_round(db, compose, operator.ask, operator.say))
+    store.decide(db, store.open_proposals(db)[0]["id"], "approve", via="ui")
+    if finish == "reason":
+        asyncio.run(dispatch.reason(db, round, "too far", compose, operator.ask, operator.say))
+    else:
+        asyncio.run(dispatch.cancel(db, round, operator.say))
+    assert round.state is State.APPROVED and flights(db) == [("F-1", "R-1", "D-1", "approved")]
+    assert events(db, "proposal_rejected") == [] and events(db, "round_ended")[0][1]["state"] == "approved"
+    assert operator.said[-1] == "Decided in the UI: approved, flight F-1 created."

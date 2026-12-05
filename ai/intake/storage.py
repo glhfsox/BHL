@@ -7,9 +7,12 @@ failure or a try that must be repeated.
 
 import re
 import sqlite3
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 import store
+
+from intake import merge
 
 
 def connect(path=None) -> sqlite3.Connection:
@@ -81,12 +84,77 @@ def next_request_id(db: sqlite3.Connection) -> str:
     return f"R-{(row[0] or 0) + 1}"
 
 
-def save(db: sqlite3.Connection, row: sqlite3.Row, request: dict) -> str:
-    """Write a new request from this inbox row and set the row `done`, in one transaction. Returns the request id."""
-    with store.tx(db):  # BEGIN IMMEDIATE: the id is chosen under the write lock
+@dataclass
+class Target:
+    """Where a message goes (I3). `merge_into` set: update that request. Else `repeat_of` set: a new request marked as
+    a possible repeat of it. Neither: a plain new request. `flown`: skus already sent to this sender within the window.
+    """
+    merge_into: str | None = None
+    repeat_of: tuple[str, int] | None = None  # (request id, minutes ago)
+    flown: set[str] = field(default_factory=set)
+
+
+def find_target(db: sqlite3.Connection, sender: str | None, received_at: str, window_min: float) -> Target:
+    """The sender's request a message joins: the newest one with no flight yet whose last message is at most
+    `window_min` minutes old, or, at any age, one that waits for an answer the sender can give (its place, or a quantity
+    in `unclear_items`). Other questions (an unknown item, a possible repeat) wait for the operator, so their request
+    keeps the window: later messages must not be trapped in it.
+    A request with a flight is never changed; a message that soon after it may be a repeat. No sender, no merge.
+    """
+    if not sender:
+        return Target()
+    now, who = _parse(received_at), callsign(sender)
+    rows = db.execute(
+        "SELECT r.id, r.sender, r.status, MAX(r.received_at, COALESCE(MAX(i.received_at), r.received_at)) AS last_at, "
+        "EXISTS (SELECT 1 FROM flights f WHERE f.request_id = r.id) AS flown, "
+        "(r.x_km IS NULL OR EXISTS (SELECT 1 FROM request_unclear_items u WHERE u.request_id = r.id)) AS asks_sender "
+        "FROM requests r LEFT JOIN request_messages m ON m.request_id = r.id LEFT JOIN inbox i ON i.id = m.inbox_id "
+        "GROUP BY r.id"
+    ).fetchall()
+    window = timedelta(minutes=window_min)
+    mine = sorted(((now - _parse(r["last_at"]), r) for r in rows if callsign(r["sender"] or "") == who),
+                  key=lambda p: p[0])
+    recent_flown = [(age, r) for age, r in mine if r["flown"] and age <= window]
+    flown = {c["sku"] for _, r in recent_flown for c in db.execute(
+        "SELECT sku FROM flight_cargo JOIN flights USING (flight_id) WHERE request_id = ?", (r["id"],))}
+    for age, r in mine:
+        answer = r["status"] == "needs_clarification" and r["asks_sender"]
+        if not r["flown"] and (answer or age <= window):
+            return Target(merge_into=r["id"], flown=flown)
+    if recent_flown:
+        age, r = recent_flown[0]
+        return Target(repeat_of=(r["id"], max(0, round(age.total_seconds() / 60))), flown=flown)
+    return Target()
+
+
+def load_request(db: sqlite3.Connection, rid: str) -> dict:
+    """A saved request with its `items` and `unclear_items`, in the shape `store.save_request` takes."""
+    request = dict(db.execute("SELECT * FROM requests WHERE id = ?", (rid,)).fetchone())
+    request["items"] = [dict(r) for r in db.execute(
+        "SELECT sku, requested, quote FROM request_items WHERE request_id = ?", (rid,))]
+    request["unclear_items"] = [dict(r) for r in db.execute(
+        "SELECT sku, quote, question FROM request_unclear_items WHERE request_id = ?", (rid,))]
+    return request
+
+
+def save(db: sqlite3.Connection, row: sqlite3.Row, request: dict, modes: dict[str, str] | None = None,
+         place_stated: bool = True, window_min: float = 10.0) -> tuple[str, str]:
+    """Write the request from this inbox row and set the row `done`, in one transaction: merged into the sender's
+    request (`find_target`), or new. Returns (request id, "created" · "updated").
+
+    The target is chosen under the write lock, so a flight approved meanwhile cannot slip in between.
+    """
+    with store.tx(db):  # BEGIN IMMEDIATE
+        target = find_target(db, request.get("sender"), row["received_at"], window_min)
+        if target.merge_into:
+            new = merge.drop_flown(request, target.flown, modes or {})
+            merged = merge.merge(load_request(db, target.merge_into), new, modes or {}, place_stated)
+            return target.merge_into, store.save_request(db, {**merged, "id": target.merge_into}, inbox_id=row["id"])
+        if target.repeat_of:
+            request = merge.mark_repeat(request, *target.repeat_of)
         rid = next_request_id(db)
         store.save_request(db, {**request, "id": rid, "received_at": row["received_at"]}, inbox_id=row["id"])
-    return rid
+    return rid, "created"
 
 
 def mark_failed(db: sqlite3.Connection, inbox_id: int, error: str) -> None:
