@@ -26,3 +26,18 @@ npm run dev
 ## Notes
 
 - All times on the dashboard are UTC, shown without a `Z` suffix. They are cut from the ISO strings in `src/monitor/derive.ts` (`formatTime`, `formatTimeSec`, `formatDateTime`), not converted to the machine's local time zone.
+
+## Live data
+
+By default the dashboard reads the local SQLite store when its file exists, and the bundled fixture otherwise. Create the store from the repo root:
+
+```sh
+python3 data/kb/load_kb.py
+cd data/store && python3 -m store init --seed seed/demo.json
+```
+
+- `BHL_DB_PATH`: path to the SQLite file (default `data/var/bhl.db`; a relative path is taken from the repo root).
+- `BHL_DASHBOARD_SOURCE`: `sqlite` always reads the store (stale snapshot if it cannot be read), `fixture` always uses the demo data; unset picks the store when the file exists.
+- `?data=stale` keeps the simulated stale demo, whatever the source.
+
+The dashboard only reads; it polls about every 5 seconds.
