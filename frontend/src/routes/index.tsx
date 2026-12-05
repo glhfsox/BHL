@@ -5,7 +5,7 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 
-import { MapOverlays } from "@/components/monitor/MapOverlays";
+import { AttentionHeader, MapCorner } from "@/components/monitor/MapOverlays";
 import { StaleBanner } from "@/components/monitor/MonitorHeader";
 import { NavRail } from "@/components/monitor/NavRail";
 import { RecordsTabs, type RecordsTab } from "@/components/monitor/RecordsTabs";
@@ -139,34 +139,34 @@ function Monitor() {
         <section
           id="map"
           aria-label="Map"
-          className="relative h-[70dvh] scroll-mt-14 overflow-hidden border-b border-border bg-background lg:h-dvh lg:scroll-mt-0"
+          className="flex h-[70dvh] scroll-mt-14 flex-col overflow-hidden border-b border-border bg-background lg:h-dvh lg:scroll-mt-0"
         >
-          <div className="absolute inset-x-0 top-0 z-10">
-            <StaleBanner result={result} />
-          </div>
-          <RequestGrid
-            requests={snapshot.requests}
-            flights={snapshot.flights}
-            selectedId={selected.id}
-            onSelect={(id) => select(id, true)}
-          />
-          <MapOverlays
+          <StaleBanner result={result} />
+          <AttentionHeader
             snapshot={snapshot}
-            selected={selected}
             onSelect={focusRequest}
             onShowClarifications={showClarifications}
-            onJump={scrollToSection}
-          />
-          <a
-            href="#queue"
-            onClick={(event) => {
-              event.preventDefault();
-              scrollToSection("queue");
-            }}
-            className="absolute bottom-4 left-1/2 hidden -translate-x-1/2 rounded-full border border-border bg-card/95 px-4 py-1.5 text-sm font-semibold shadow-md hover:bg-accent lg:block"
           >
-            Queue & details ↓
-          </a>
+            <a
+              href="#queue"
+              onClick={(event) => {
+                event.preventDefault();
+                scrollToSection("queue");
+              }}
+              className="hidden rounded-full border border-border px-3 py-1 text-sm font-semibold hover:bg-accent lg:block"
+            >
+              Queue & details ↓
+            </a>
+          </AttentionHeader>
+          <div className="relative min-h-0 flex-1">
+            <RequestGrid
+              requests={snapshot.requests}
+              flights={snapshot.flights}
+              selectedId={selected.id}
+              onSelect={(id) => select(id, true)}
+            />
+            <MapCorner snapshot={snapshot} selected={selected} onSelect={focusRequest} />
+          </div>
         </section>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-px bg-border lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
           <RequestQueue

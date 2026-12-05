@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { StatusGlyph, linkClass } from "./bits";
 import { cn } from "@/lib/utils";
 import { REQUEST_STATUSES, STATUS_LABEL, attentionFor, statusText } from "@/monitor/derive";
@@ -19,6 +20,9 @@ const HEIGHT = PAD_TOP + N_COUNT * CELL + PAD_BOTTOM;
 const x = (easting: number) => PAD_LEFT + (easting - E_MIN) * CELL;
 const y = (northing: number) => PAD_TOP + (N_MIN + N_COUNT - northing) * CELL;
 const pad2 = (value: number) => String(value).padStart(2, "0");
+// The map stretches to fill its box, so HTML overlays are placed in percent of the viewBox.
+const left = (px: number) => `${(px / WIDTH) * 100}%`;
+const top = (px: number) => `${(px / HEIGHT) * 100}%`;
 
 export function RequestGrid({
   requests,
@@ -45,21 +49,11 @@ export function RequestGrid({
   const shared = [...cells.values()].filter((cell) => cell.count > 1);
 
   return (
-    <div
-      aria-label="Request map"
-      role="group"
-      className="grid size-full place-items-center p-6 pt-20 pb-16"
-      style={{ containerType: "size" }}
-    >
-      <div
-        className="relative"
-        style={{
-          aspectRatio: `${WIDTH} / ${HEIGHT}`,
-          width: `min(100cqw, calc(100cqh * ${WIDTH / HEIGHT}))`,
-        }}
-      >
+    <div aria-label="Request map" role="group" className="size-full p-2">
+      <div className="relative size-full">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          preserveAspectRatio="none"
           className="absolute inset-0 size-full"
           aria-hidden="true"
         >
@@ -85,12 +79,14 @@ export function RequestGrid({
             d={`M${x(44.9)} ${y(9)} C${x(44.6)} ${y(7.6)}, ${x(44.9)} ${y(6.9)}, ${x(44.5)} ${y(6.45)} S${x(43.4)} ${y(5.4)}, ${x(43.5)} ${y(4.6)} S${x(43.1)} ${y(3.6)}, ${x(43.2)} ${y(3)}`}
             className="fill-none stroke-info/35"
             strokeWidth="3"
+            vectorEffect="non-scaling-stroke"
           />
           <path
             d={`M${x(38.5)} ${y(3.5)} L${x(40.45)} ${y(4.5)} L${x(41.5)} ${y(7.5)} M${x(40.45)} ${y(4.5)} L${x(43.35)} ${y(5.6)} L${x(44.5)} ${y(6.45)}`}
             className="fill-none stroke-muted-foreground/45"
             strokeWidth="1.2"
             strokeDasharray="5 4"
+            vectorEffect="non-scaling-stroke"
           />
           {Array.from({ length: E_COUNT + 1 }, (_, i) => (
             <line
@@ -101,6 +97,7 @@ export function RequestGrid({
               y2={y(N_MIN)}
               className="stroke-grid-line"
               strokeWidth="1"
+              vectorEffect="non-scaling-stroke"
             />
           ))}
           {Array.from({ length: N_COUNT + 1 }, (_, i) => (
@@ -112,63 +109,49 @@ export function RequestGrid({
               x2={x(E_MIN + E_COUNT)}
               className="stroke-grid-line"
               strokeWidth="1"
+              vectorEffect="non-scaling-stroke"
             />
           ))}
-          {Array.from({ length: E_COUNT }, (_, i) => (
-            <text
-              key={`e${i}`}
-              x={x(E_MIN + i + 0.5)}
-              y={HEIGHT - 6}
-              textAnchor="middle"
-              className="fill-muted-foreground text-[11px]"
-            >
-              {pad2(E_MIN + i)}
-            </text>
-          ))}
-          {Array.from({ length: N_COUNT }, (_, i) => (
-            <text
-              key={`n${i}`}
-              x={PAD_LEFT - 8}
-              y={y(N_MIN + i + 0.5) + 4}
-              textAnchor="end"
-              className="fill-muted-foreground text-[11px]"
-            >
-              {pad2(N_MIN + i)}
-            </text>
-          ))}
-          {/* Depot */}
-          <rect
-            x={x(38.5) - 5}
-            y={y(3.5) - 5}
-            width="10"
-            height="10"
-            className="fill-card stroke-muted-foreground"
-            strokeWidth="1.2"
-          />
-          <text x={x(38.5) + 9} y={y(3.5) + 4} className="fill-muted-foreground text-[10px]">
-            Depot
-          </text>
-          {shared.map((cell) => (
-            <g key={`c${cell.easting}-${cell.northing}`}>
-              <rect
-                x={x(cell.easting) + 2}
-                y={y(cell.northing + 1) + 2}
-                width="15"
-                height="13"
-                rx="2"
-                className="fill-accent"
-              />
-              <text
-                x={x(cell.easting) + 9.5}
-                y={y(cell.northing + 1) + 12}
-                textAnchor="middle"
-                className="fill-foreground text-[10px] font-semibold"
-              >
-                {cell.count}
-              </text>
-            </g>
-          ))}
         </svg>
+
+        {Array.from({ length: E_COUNT }, (_, i) => (
+          <span
+            key={`e${i}`}
+            aria-hidden="true"
+            className="absolute bottom-0 -translate-x-1/2 text-[11px] text-muted-foreground"
+            style={{ left: left(x(E_MIN + i + 0.5)) }}
+          >
+            {pad2(E_MIN + i)}
+          </span>
+        ))}
+        {Array.from({ length: N_COUNT }, (_, i) => (
+          <span
+            key={`n${i}`}
+            aria-hidden="true"
+            className="absolute left-0 -translate-y-1/2 text-[11px] text-muted-foreground"
+            style={{ top: top(y(N_MIN + i + 0.5)) }}
+          >
+            {pad2(N_MIN + i)}
+          </span>
+        ))}
+        {shared.map((cell) => (
+          <span
+            key={`c${cell.easting}-${cell.northing}`}
+            aria-hidden="true"
+            className="absolute mt-0.5 ml-0.5 flex h-3.5 w-4 items-center justify-center rounded-sm bg-accent text-[10px] font-semibold text-foreground"
+            style={{ left: left(x(cell.easting)), top: top(y(cell.northing + 1)) }}
+          >
+            {cell.count}
+          </span>
+        ))}
+        <span
+          aria-hidden="true"
+          className="absolute flex -translate-y-1/2 items-center gap-1.5 text-[10px] text-muted-foreground"
+          style={{ left: `calc(${left(x(38.5))} - 5px)`, top: top(y(3.5)) }}
+        >
+          <span className="size-2.5 border border-muted-foreground bg-card" />
+          Depot
+        </span>
 
         {located.map((request) => {
           const loc = request.location;
@@ -183,8 +166,8 @@ export function RequestGrid({
               aria-label={`${request.id} ${request.sender}, ${statusText(request, attention)}, ${loc.label}`}
               onClick={() => onSelect(request.id)}
               style={{
-                left: `${(x(loc.easting + loc.dx) / WIDTH) * 100}%`,
-                top: `${(y(loc.northing + loc.dy) / HEIGHT) * 100}%`,
+                left: left(x(loc.easting + loc.dx)),
+                top: top(y(loc.northing + loc.dy)),
               }}
               className={cn(
                 "group absolute flex size-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full",
@@ -216,33 +199,37 @@ export function MapLegend() {
       className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs text-muted-foreground"
     >
       {REQUEST_STATUSES.map((status) => (
-        <li key={status} className="flex items-center gap-1.5">
+        <LegendItem key={status} label={STATUS_LABEL[status]}>
           <StatusGlyph status={status} className="size-3" />
-          {STATUS_LABEL[status]}
-        </li>
+        </LegendItem>
       ))}
-      <li className="flex items-center gap-1.5">
-        <span className="size-2 rounded-full bg-destructive" aria-hidden="true" />
-        Lost / overdue
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span className="size-3 rounded-full ring-2 ring-primary ring-inset" aria-hidden="true" />
-        Selected
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span
-          className="flex h-3.5 w-4 items-center justify-center rounded-sm bg-accent text-xs font-semibold text-foreground"
-          aria-hidden="true"
-        >
+      <LegendItem label="Lost / overdue">
+        <span className="size-2 rounded-full bg-destructive" />
+      </LegendItem>
+      <LegendItem label="Selected">
+        <span className="size-3 rounded-full ring-2 ring-primary ring-inset" />
+      </LegendItem>
+      <LegendItem label="Shared cell">
+        <span className="flex h-3.5 w-4 items-center justify-center rounded-sm bg-accent text-xs font-semibold text-foreground">
           2
         </span>
-        Shared cell
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span className="size-2.5 border border-muted-foreground bg-card" aria-hidden="true" />
-        Depot
-      </li>
+      </LegendItem>
+      <LegendItem label="Depot">
+        <span className="size-2.5 border border-muted-foreground bg-card" />
+      </LegendItem>
     </ul>
+  );
+}
+
+/** One legend row: the mark in a fixed-width slot so every label starts at the same x. */
+function LegendItem({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <li className="flex items-center gap-1.5">
+      <span className="flex w-4 shrink-0 items-center justify-center" aria-hidden="true">
+        {children}
+      </span>
+      {label}
+    </li>
   );
 }
 
