@@ -72,7 +72,7 @@ export function RequestDetails({
     <section
       id="details"
       aria-label="Request details"
-      className="flex min-h-0 min-w-0 scroll-mt-12 flex-col bg-card lg:col-span-2 xl:col-span-1"
+      className="flex min-h-0 min-w-0 scroll-mt-14 flex-col bg-card lg:scroll-mt-0"
     >
       <PanelHeader title="Details" />
       <div className="min-h-0 flex-1 overflow-auto">

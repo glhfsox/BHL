@@ -108,7 +108,7 @@ export function RequestQueue({
     <section
       id="queue"
       aria-label="Request queue"
-      className="flex min-h-0 min-w-0 scroll-mt-12 flex-col bg-card"
+      className="flex min-h-0 min-w-0 scroll-mt-14 flex-col bg-card lg:scroll-mt-0"
     >
       <PanelHeader title="Queue">
         <span className="shrink-0 text-[11px] text-muted-foreground">
@@ -137,7 +137,7 @@ export function RequestQueue({
           ))}
         </select>
       </div>
-      <div ref={bodyRef} className="relative min-h-0 flex-1 overflow-auto">
+      <div ref={bodyRef} className="relative max-h-[70dvh] min-h-0 flex-1 overflow-auto">
         <table role="grid" aria-label="Requests" className="w-full border-collapse text-left">
           <thead className="sticky top-0 z-10 bg-card">
             <tr className="h-[28px] text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase [&>th]:border-b [&>th]:border-border [&>th]:px-2 [&>th]:font-semibold">

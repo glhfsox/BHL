@@ -157,7 +157,7 @@ export function RecordsTabs({
     <section
       id="records"
       aria-label="Flights and audit"
-      className="scroll-mt-12 border-t border-border bg-card"
+      className="scroll-mt-14 border-t border-border bg-card lg:scroll-mt-0"
     >
       <div className="flex flex-wrap items-center gap-x-3 border-b border-border px-3">
         <div role="tablist" aria-label="Records for the selected request" className="flex">

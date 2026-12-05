@@ -5,11 +5,14 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 
-import { MonitorHeader } from "@/components/monitor/MonitorHeader";
+import { MapOverlays } from "@/components/monitor/MapOverlays";
+import { StaleBanner } from "@/components/monitor/MonitorHeader";
+import { NavRail } from "@/components/monitor/NavRail";
 import { RecordsTabs, type RecordsTab } from "@/components/monitor/RecordsTabs";
 import { RequestDetails } from "@/components/monitor/RequestDetails";
 import { RequestGrid } from "@/components/monitor/RequestGrid";
 import { RequestQueue } from "@/components/monitor/RequestQueue";
+import { scrollToSection } from "@/lib/scroll";
 import { REQUEST_STATUSES } from "@/monitor/derive";
 import { snapshotQueryOptions, toDemoState } from "@/monitor/source";
 
@@ -73,22 +76,6 @@ function MonitorError({ error }: ErrorComponentProps) {
   );
 }
 
-const SECTIONS = [
-  { id: "grid", label: "Grid" },
-  { id: "queue", label: "Queue" },
-  { id: "details", label: "Details" },
-  { id: "records", label: "Flights & audit" },
-];
-
-function scrollToSection(id: string) {
-  const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ? "instant"
-    : "smooth";
-  requestAnimationFrame(() =>
-    document.getElementById(id)?.scrollIntoView({ block: "start", behavior }),
-  );
-}
-
 function Monitor() {
   const search = { ...searchDefaults, ...Route.useSearch() };
   const navigate = Route.useNavigate();
@@ -130,51 +117,69 @@ function Monitor() {
     scrollToSection("records");
   };
 
+  // Attention shortcuts on the map: pick the request and show its details.
+  const focusRequest = (id: string) => {
+    void update(id === selected.id ? { req: id } : { req: id, flight: "" });
+    scrollToSection("details");
+  };
+
+  const showClarifications = () => {
+    void update({ status: "needs_clarification", q: "" });
+    scrollToSection("queue");
+  };
+
   return (
-    <div className="min-h-screen bg-background text-[13px] leading-snug text-foreground">
-      {/* From lg up, header + grid fill the first viewport; records start below the fold. */}
-      <div className="contents lg:flex lg:min-h-dvh lg:flex-col xl:h-dvh xl:min-h-[520px]">
-        <MonitorHeader
-          result={result}
-          demoState={demoState}
-          onDemoState={(state) => void update({ data: state })}
-        />
-        <nav
-          aria-label="Sections"
-          className="sticky top-0 z-20 flex border-b border-border bg-card lg:hidden"
+    <div className="min-h-screen bg-background text-[13px] leading-snug text-foreground lg:flex">
+      <NavRail
+        result={result}
+        demoState={demoState}
+        onDemoState={(state) => void update({ data: state })}
+      />
+      <main className="min-w-0 flex-1">
+        <section
+          id="map"
+          aria-label="Map"
+          className="relative h-[70dvh] scroll-mt-14 overflow-hidden border-b border-border bg-background lg:h-dvh lg:scroll-mt-0"
         >
-          {SECTIONS.map((section) => (
-            <a
-              key={section.id}
-              href={`#${section.id}`}
-              className="flex h-11 flex-1 items-center justify-center border-r border-border text-[12px] font-semibold text-foreground underline decoration-foreground/40 underline-offset-2 last:border-r-0 hover:decoration-foreground focus-visible:-outline-offset-2"
-            >
-              {section.label}
-            </a>
-          ))}
-        </nav>
-        <main className="contents lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-px bg-border lg:min-h-0 lg:flex-1 lg:grid-cols-[400px_minmax(0,1fr)] lg:grid-rows-[minmax(300px,1fr)_minmax(300px,1fr)] xl:grid-cols-[360px_minmax(0,1fr)_390px] xl:grid-rows-[minmax(0,1fr)]">
-            <RequestGrid
-              requests={snapshot.requests}
-              flights={snapshot.flights}
-              selectedId={selected.id}
-              onSelect={(id) => select(id, true)}
-            />
-            <RequestQueue
-              snapshot={snapshot}
-              selectedId={selected.id}
-              query={search.q}
-              statusFilter={statusFilter}
-              onQuery={(value) => void update({ q: value })}
-              onStatusFilter={(value) => void update({ status: value })}
-              onSelect={select}
-            />
-            <RequestDetails snapshot={snapshot} request={selected} onOpenFlight={openFlight} />
+          <div className="absolute inset-x-0 top-0 z-10">
+            <StaleBanner result={result} />
           </div>
-        </main>
-      </div>
-      <div>
+          <RequestGrid
+            requests={snapshot.requests}
+            flights={snapshot.flights}
+            selectedId={selected.id}
+            onSelect={(id) => select(id, true)}
+          />
+          <MapOverlays
+            snapshot={snapshot}
+            selected={selected}
+            onSelect={focusRequest}
+            onShowClarifications={showClarifications}
+            onJump={scrollToSection}
+          />
+          <a
+            href="#queue"
+            onClick={(event) => {
+              event.preventDefault();
+              scrollToSection("queue");
+            }}
+            className="absolute bottom-4 left-1/2 hidden -translate-x-1/2 rounded-full border border-border bg-card/95 px-4 py-1.5 text-sm font-semibold shadow-md hover:bg-accent lg:block"
+          >
+            Queue & details ↓
+          </a>
+        </section>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-px bg-border lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
+          <RequestQueue
+            snapshot={snapshot}
+            selectedId={selected.id}
+            query={search.q}
+            statusFilter={statusFilter}
+            onQuery={(value) => void update({ q: value })}
+            onStatusFilter={(value) => void update({ status: value })}
+            onSelect={select}
+          />
+          <RequestDetails snapshot={snapshot} request={selected} onOpenFlight={openFlight} />
+        </div>
         <RecordsTabs
           snapshot={snapshot}
           request={selected}
@@ -183,7 +188,7 @@ function Monitor() {
           onTab={(value) => void update({ tab: value })}
           onToggleFlight={(id) => void update((prev) => ({ flight: prev.flight === id ? "" : id }))}
         />
-      </div>
+      </main>
     </div>
   );
 }
