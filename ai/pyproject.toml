@@ -7,6 +7,7 @@ dependencies = [
     "agent-client-protocol",
     "ollama>=0.6.5",
     "pydantic>=2.14.4",
+    "text2num>=3.1.0",
 ]
 
 [dependency-groups]

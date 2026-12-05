@@ -59,7 +59,10 @@ def ollama_chat(messages: list[dict], schema: dict) -> str:
 
 
 def extract(text: str, chat: Chat = ollama_chat) -> Extraction:
-    reply = chat(prompt.messages(text, SCHEMA), SCHEMA)
+    return parse(chat(prompt.messages(text, SCHEMA), SCHEMA))
+
+
+def parse(reply: str) -> Extraction:
     try:
         return Extraction.model_validate_json(reply)
     except ValidationError as err:

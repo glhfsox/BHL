@@ -25,3 +25,9 @@ def messages(text: str, schema: dict) -> list[dict]:
         {"role": "system", "content": SYSTEM.format(schema=json.dumps(schema))},
         {"role": "user", "content": text},
     ]
+
+
+def retry(reply: str, errors: list[str]) -> list[dict]:
+    """The turns to append after a rejected reply: the reply itself, then what is wrong with it."""
+    fix = "Your reply has errors. Fix them and reply again with the whole JSON:\n" + "\n".join(f"- {e}" for e in errors)
+    return [{"role": "assistant", "content": reply}, {"role": "user", "content": fix}]
