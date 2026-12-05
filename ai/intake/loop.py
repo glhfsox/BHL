@@ -1,17 +1,71 @@
-"""The poll loop. Each tick will process pending inbox rows (later tasks); for now a tick does nothing."""
+"""The poll loop. Each tick processes the pending inbox rows, oldest first."""
 
 import logging
+import sqlite3
 import threading
 from collections.abc import Callable
+
+import store
+
+from intake import storage
+from intake.extract import Chat, ollama_chat
+from intake.process import process
+from intake.validate import Failed
 
 log = logging.getLogger("intake")
 
 
-def tick() -> None:
-    """One poll: read pending inbox rows and process them. Empty until the store is wired in."""
+WAIT = (ConnectionError, sqlite3.OperationalError)  # Ollama unreachable, the file locked: wait, never give up
 
 
-def run(stop: threading.Event, poll_seconds: float, on_tick: Callable[[], None] = tick) -> None:
+def tick(db: sqlite3.Connection, chat: Chat = ollama_chat, max_tries: int = 5, strikes: dict[int, int] | None = None) -> int:
+    """Process pending rows in id order; return how many were finished (`done` or `failed`).
+
+    A message the model cannot get right, or the store refuses, becomes `failed`. Any other error leaves the row
+    `pending` with attempts + 1 and the error noted, and ends the tick, so the order is kept and the row is tried again
+    on the next tick. Ollama unreachable or a locked file (`WAIT`) never fails a row. Other errors (a bug, an Ollama
+    HTTP error) are counted in `strikes` (inbox id → count, kept by the caller between ticks); at `max_tries` the row
+    becomes `failed`, so one bad message cannot stop the queue.
+    """
+    strikes = {} if strikes is None else strikes
+    rows = storage.pending(db)
+    if not rows:
+        return 0
+    aliases = storage.load_aliases(db)
+    finished = 0
+    for row in rows:
+        try:
+            result = process(row["text"], aliases, chat)
+            if isinstance(result, Failed):
+                storage.mark_failed(db, row["id"], "; ".join(result.errors))
+                log.warning("inbox %s failed: %s", row["id"], result.errors)
+            else:
+                try:
+                    rid = storage.save(db, row, result.request)
+                    log.info("inbox %s -> %s (%s)", row["id"], rid, result.request["status"])
+                except (store.Refused, sqlite3.IntegrityError) as err:
+                    storage.mark_failed(db, row["id"], f"store refused the request: {err}")
+                    log.warning("inbox %s failed: store refused: %s", row["id"], err)
+        except Exception as err:  # noqa: BLE001 — any other error must keep the row, never drop it
+            error = f"{type(err).__name__}: {err}"
+            if not isinstance(err, WAIT):
+                strikes[row["id"]] = strikes.get(row["id"], 0) + 1
+            give_up = strikes.get(row["id"], 0) >= max_tries
+            log.warning("inbox %s %s: %s", row["id"], "failed" if give_up else "stays pending", error)
+            try:
+                (storage.mark_failed if give_up else storage.note_retry)(db, row["id"], error)
+            except sqlite3.Error:
+                log.exception("could not note the error on inbox %s", row["id"])
+            if not give_up:
+                return finished
+            strikes.pop(row["id"], None)
+            finished += 1
+            continue
+        finished += 1
+    return finished
+
+
+def run(stop: threading.Event, poll_seconds: float, on_tick: Callable[[], object]) -> None:
     """Call on_tick every poll_seconds until stop is set. A tick error is logged; the loop goes on."""
     log.info("intake started, poll every %ss", poll_seconds)
     while not stop.is_set():

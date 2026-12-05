@@ -1,4 +1,4 @@
-"""The intake poll loop starts, ticks and stops cleanly. No model, no store."""
+"""The intake poll loop starts, ticks and stops cleanly. No model; the process opens an empty temp file."""
 
 import signal
 import subprocess
@@ -46,10 +46,11 @@ def test_poll_seconds_from_env(monkeypatch):
     assert config.load().poll_seconds == 2.0
 
 
-def test_process_exits_cleanly_on_sigterm():
+def test_process_exits_cleanly_on_sigterm(tmp_path):
     proc = subprocess.Popen(
         [sys.executable, "-m", "intake"], cwd=AI_DIR, stderr=subprocess.PIPE, text=True,
-        env={"INTAKE_POLL_SECONDS": "0.1", "PATH": ""},
+        env={"INTAKE_POLL_SECONDS": "0.1", "PATH": "", "PYTHONPATH": "../data/store",
+             "BHL_DB_PATH": str(tmp_path / "bhl.db")},
     )
     try:
         deadline = time.monotonic() + 10
