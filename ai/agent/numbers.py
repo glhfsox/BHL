@@ -7,10 +7,19 @@ A failed check is reported, never raised: the operator is the only gate.
 from math import hypot
 
 
+class KBError(Exception):
+    """The knowledge base states a rule this code does not know. Never the model's fault."""
+
+
+class Unusable(ValueError):
+    """A proposal that cannot be checked: an unknown id, a load that is not {sku: whole number above zero}, …
+    The model's mistake, told back to it. Any other error is a bug or a knowledge-base problem."""
+
+
 def rule(params: dict, key: str, known: str) -> None:
     # The KB names the rule and this code knows one: fail instead of computing by a rule the KB no longer states.
     if params[key]["value_text"] != known:
-        raise ValueError(f"kb_params.{key} is {params[key]['value_text']!r}; this code only knows {known!r}")
+        raise KBError(f"kb_params.{key} is {params[key]['value_text']!r}; this code only knows {known!r}")
 
 
 def score(levels: list, casualties: int, waiting_min: float, params: dict) -> dict:
@@ -45,9 +54,9 @@ def flight_checks(
     spools_on_hand: int,  # of this spool type
     params: dict,  # kb_params rows by key
 ) -> dict:
-    """Weight, battery, fiber and stock for one flight. An unknown sku is a KeyError for the caller to report."""
+    """Weight, battery, fiber and stock for one flight. An unknown sku is a KeyError: the caller checks the skus first."""
     if not load or any(type(qty) is not int or qty < 1 for qty in load.values()):
-        raise ValueError(f"quantities must be positive whole numbers: {load}")
+        raise Unusable(f"quantities must be positive whole numbers: {load}")
     km = distance(x_km, y_km, params)
     # Rounded to grams and metres so that 3 × 0.1 kg fits a 0.3 kg limit.
     cargo = round(sum(qty * items[sku]["unit_weight_kg"] for sku, qty in load.items()), 3)

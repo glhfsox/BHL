@@ -9,3 +9,36 @@ Local agents. Owners: glhfsox (dispatch agent, operator flow), oshuptar (intake 
 - To see the protocol traffic, set `ACP_LOG` to a file path in the `env` of `acp.json`: `run-agent.sh` then appends every line from the IDE (`IDE>`) and from the agent (`AGT>`) with the time, plus the agent's stderr.
 - Tests that need the model are not part of `check.sh`.
 - `intake/` is the intake processor: a background poller, no ACP, no HTTP API. Start: `uv run python -m intake` (stops on Ctrl-C or SIGTERM). Settings are env vars: `INTAKE_POLL_SECONDS` (default 2).
+
+## Dispatch agent: commands
+
+| Command | Does |
+|---|---|
+| `/next` | one round: up to three proposals, each shown as a card with five options (Approve, Skip for now, Drone unavailable, Hold request, Other reason…). After "Other reason…" the next message is the reason |
+| `/outcome` | lists flights not finished yet; `/outcome F-7 delivered\|lost\|returned [cause]` reports one as the operator |
+| `/release R-12` | puts a held request back in the queue |
+| `/drone D-3 ready\|maintenance [reason]` | brings a drone back or takes it out |
+| `/cancel` | drops the round that waits for a reason |
+
+Events the agent writes: [contracts/ai/events.md](../contracts/ai/events.md). Code: `agent/dispatch.py` (the round and the commands, no ACP), `agent/card.py` (card text), `agent/state.py` (reads), `agent/numbers.py` (score and flight checks, pure), `agent/round.py` (state machine).
+
+Until the model is wired, proposals come from a file: `DISPATCH_SCRIPT` is the path to a JSON list of `{"request_id", "drone_id", "spool_type_id", "items": {sku: quantity}}`; each `/next` reads it again and takes them in order. Without it `/next` says there is no source.
+
+## Try it by hand (no KB loader yet: the tests' stub stands in)
+
+```bash
+cd data/store                                      # from the repo root; DB = data/var/bhl.db unless BHL_DB_PATH is set
+mkdir -p ../var && sqlite3 ../var/bhl.db < ../../ai/tests/kb_stub.sql
+python3 -m store init --seed seed/demo.json        # drones D-1..D-4, spools, stock
+python3 - <<'PY'
+import store
+store.save_request(store.connect(), {"id": "R-1", "status": "open", "sender": "Birch-2", "x_km": 4.2, "y_km": 6.1,
+    "casualties": 2, "items": [{"sku": "tourniquet", "requested": 6, "quote": "six tourniquets"}]})
+PY
+echo '[{"request_id": "R-1", "drone_id": "D-1", "spool_type_id": "spool-10km", "items": {"tourniquet": 6}},
+       {"request_id": "R-1", "drone_id": "D-2", "spool_type_id": "spool-10km", "items": {"tourniquet": 6}},
+       {"request_id": "R-1", "drone_id": "D-3", "spool_type_id": "spool-10km", "items": {"tourniquet": 6}}]' > ../var/proposals.json
+(cd ../simulator && python3 -m sim sqlite --speed 600 --echo)   # optional, second terminal: flies approved flights
+```
+
+Then add `"DISPATCH_SCRIPT": "<repo>/data/var/proposals.json"` to the `env` of `~/.jetbrains/acp.json`, restart the agent session and type `/next`.
