@@ -19,7 +19,8 @@ def main() -> int:
     settings, db, strikes = config.load(), storage.connect(), {}
     try:
         loop.run(stop, settings.poll_seconds, lambda: loop.tick(
-            db, max_tries=settings.max_tries, strikes=strikes, last_place_min=settings.last_place_min))
+            db, max_tries=settings.max_tries, strikes=strikes, last_place_min=settings.last_place_min,
+            merge_window_min=settings.merge_window_min))
     finally:
         db.close()
     return 0

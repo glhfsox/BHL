@@ -19,7 +19,7 @@ WAIT = (ConnectionError, sqlite3.OperationalError)  # Ollama unreachable, the fi
 
 
 def tick(db: sqlite3.Connection, chat: Chat = ollama_chat, max_tries: int = 5, strikes: dict[int, int] | None = None,
-         last_place_min: float = 10.0) -> int:
+         last_place_min: float = 10.0, merge_window_min: float = 10.0) -> int:
     """Process pending rows in id order; return how many were finished (`done` or `failed`).
 
     A message the model cannot get right, or the store refuses, becomes `failed`. Any other error leaves the row
@@ -28,6 +28,7 @@ def tick(db: sqlite3.Connection, chat: Chat = ollama_chat, max_tries: int = 5, s
     HTTP error) are counted in `strikes` (inbox id → count, kept by the caller between ticks); at `max_tries` the row
     becomes `failed`, so one bad message cannot stop the queue.
     A message without a place takes the sender's place from a request at most `last_place_min` minutes older.
+    A repeat from the same sender updates their request (`storage.find_target`, window `merge_window_min`).
     """
     strikes = {} if strikes is None else strikes
     rows = storage.pending(db)
@@ -46,8 +47,9 @@ def tick(db: sqlite3.Connection, chat: Chat = ollama_chat, max_tries: int = 5, s
                 last = storage.last_place(db, result.request["sender"], row["received_at"], last_place_min)
                 request = location.locate(result.request, result.extraction, landmarks, last, post)
                 try:
-                    rid = storage.save(db, row, request)
-                    log.info("inbox %s -> %s (%s)", row["id"], rid, request["status"])
+                    stated = location.resolve(result.extraction, landmarks, None, post) != location.WHERE
+                    rid, kind = storage.save(db, row, request, result.modes, stated, merge_window_min)
+                    log.info("inbox %s -> %s %s", row["id"], rid, kind)
                 except (store.Refused, sqlite3.IntegrityError) as err:
                     storage.mark_failed(db, row["id"], f"store refused the request: {err}")
                     log.warning("inbox %s failed: store refused: %s", row["id"], err)

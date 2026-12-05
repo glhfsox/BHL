@@ -11,6 +11,8 @@ from datetime import UTC, datetime, timedelta
 
 import store
 
+from intake import merge
+
 
 def connect(path=None) -> sqlite3.Connection:
     """The shared file at `BHL_DB_PATH`, with the settings every process uses (WAL, busy timeout, foreign keys)."""
@@ -81,12 +83,63 @@ def next_request_id(db: sqlite3.Connection) -> str:
     return f"R-{(row[0] or 0) + 1}"
 
 
-def save(db: sqlite3.Connection, row: sqlite3.Row, request: dict) -> str:
-    """Write a new request from this inbox row and set the row `done`, in one transaction. Returns the request id."""
-    with store.tx(db):  # BEGIN IMMEDIATE: the id is chosen under the write lock
+def find_target(db: sqlite3.Connection, sender: str | None, received_at: str,
+                window_min: float) -> tuple[str | None, tuple[str, int] | None]:
+    """Where a message from `sender` goes (I3): (request to merge into, None), (None, (flown request, minutes ago)), or
+    (None, None) for a new request.
+
+    Merge into the sender's newest request that has no flight yet and is `needs_clarification` (an answer, any age) or
+    whose last message is at most `window_min` minutes old. A request with a flight is never changed: a message that
+    soon after it may be a repeat. No sender, no merge.
+    """
+    if not sender:
+        return None, None
+    now, who = _parse(received_at), callsign(sender)
+    rows = db.execute(
+        "SELECT r.id, r.sender, r.status, MAX(r.received_at, COALESCE(MAX(i.received_at), r.received_at)) AS last_at, "
+        "EXISTS (SELECT 1 FROM flights f WHERE f.request_id = r.id) AS flown "
+        "FROM requests r LEFT JOIN request_messages m ON m.request_id = r.id LEFT JOIN inbox i ON i.id = m.inbox_id "
+        "GROUP BY r.id"
+    ).fetchall()
+    mine = sorted(((now - _parse(r["last_at"]), r) for r in rows if callsign(r["sender"] or "") == who),
+                  key=lambda p: p[0])
+    window = timedelta(minutes=window_min)
+    for age, r in mine:
+        if not r["flown"] and (r["status"] == "needs_clarification" or age <= window):
+            return r["id"], None
+    for age, r in mine:
+        if r["flown"] and age <= window:
+            return None, (r["id"], max(0, round(age.total_seconds() / 60)))
+    return None, None
+
+
+def load_request(db: sqlite3.Connection, rid: str) -> dict:
+    """A saved request with its `items` and `unclear_items`, in the shape `store.save_request` takes."""
+    request = dict(db.execute("SELECT * FROM requests WHERE id = ?", (rid,)).fetchone())
+    request["items"] = [dict(r) for r in db.execute(
+        "SELECT sku, requested, quote FROM request_items WHERE request_id = ?", (rid,))]
+    request["unclear_items"] = [dict(r) for r in db.execute(
+        "SELECT sku, quote, question FROM request_unclear_items WHERE request_id = ?", (rid,))]
+    return request
+
+
+def save(db: sqlite3.Connection, row: sqlite3.Row, request: dict, modes: dict[str, str] | None = None,
+         place_stated: bool = True, window_min: float = 10.0) -> tuple[str, str]:
+    """Write the request from this inbox row and set the row `done`, in one transaction: merged into the sender's
+    request (`find_target`), or new. Returns (request id, "created" · "updated").
+
+    The target is chosen under the write lock, so a flight approved meanwhile cannot slip in between.
+    """
+    with store.tx(db):  # BEGIN IMMEDIATE
+        target, repeat = find_target(db, request.get("sender"), row["received_at"], window_min)
+        if target:
+            merged = merge.merge(load_request(db, target), request, modes or {}, place_stated)
+            return target, store.save_request(db, {**merged, "id": target}, inbox_id=row["id"])
+        if repeat:
+            request = merge.mark_repeat(request, *repeat)
         rid = next_request_id(db)
         store.save_request(db, {**request, "id": rid, "received_at": row["received_at"]}, inbox_id=row["id"])
-    return rid
+    return rid, "created"
 
 
 def mark_failed(db: sqlite3.Connection, inbox_id: int, error: str) -> None:
