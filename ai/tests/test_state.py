@@ -1,69 +1,13 @@
-"""The state tools on the real store (data/store) in a temp file. The KB tables are a stub written after
-contracts/data/knowledge-base.md: the KB loader is not in the repo yet."""
+"""The state tools on the real store (data/store) in a temp file; the knowledge base is the stub of kb_stub.sql."""
 
 from datetime import UTC, datetime, timedelta
 
 import pytest
 import store
+from storekit import NOW, TOWER, ago, proposal, request
 
 from agent import state
-
-KB = """
-CREATE TABLE urgency_levels (id TEXT PRIMARY KEY, points REAL NOT NULL, description TEXT NOT NULL,
-  source TEXT NOT NULL DEFAULT 'assumed', kb_ref TEXT NOT NULL);
-CREATE TABLE items (sku TEXT PRIMARY KEY, name TEXT NOT NULL, unit TEXT NOT NULL, unit_weight_kg REAL NOT NULL,
-  urgency_level TEXT NOT NULL REFERENCES urgency_levels(id), source TEXT NOT NULL DEFAULT 'assumed', kb_ref TEXT NOT NULL);
-CREATE TABLE kb_params (key TEXT PRIMARY KEY, value_num REAL, value_text TEXT, unit TEXT,
-  source TEXT NOT NULL DEFAULT 'assumed', kb_ref TEXT NOT NULL);
-CREATE TABLE drone_types (type_id TEXT PRIMARY KEY, name TEXT NOT NULL, payload_kg REAL NOT NULL, range_km REAL NOT NULL,
-  battery_reserve REAL NOT NULL, round_trip INTEGER NOT NULL, speed_kmh REAL NOT NULL,
-  source TEXT NOT NULL DEFAULT 'assumed', kb_ref TEXT NOT NULL);
-CREATE TABLE spool_types (type_id TEXT PRIMARY KEY, length_km REAL NOT NULL, weight_kg REAL NOT NULL,
-  slack_factor REAL NOT NULL, spent INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'assumed', kb_ref TEXT NOT NULL);
-INSERT INTO urgency_levels (id, points, description, kb_ref) VALUES
-  ('life_saving', 100, 'stops bleeding', 'kb/triage.md#urgency-levels'),
-  ('water_food', 30, 'water and food', 'kb/triage.md#urgency-levels');
-INSERT INTO items (sku, name, unit, unit_weight_kg, urgency_level, kb_ref) VALUES
-  ('tourniquet', 'Tourniquet', 'pcs', 0.08, 'life_saving', 'kb/catalog.md#medical'),
-  ('water_l', 'Drinking water', 'l', 1.0, 'water_food', 'kb/catalog.md#water-food');
-INSERT INTO kb_params (key, value_num, value_text, kb_ref) VALUES
-  ('casualty_points', 10, NULL, 'kb/triage.md#casualties'), ('casualty_cap', 50, NULL, 'kb/triage.md#casualties'),
-  ('waiting_points_per_min', 0.5, NULL, 'kb/triage.md#waiting'), ('waiting_cap', 60, NULL, 'kb/triage.md#waiting'),
-  ('score_combine', NULL, 'sum', 'kb/triage.md#combining'), ('request_level', NULL, 'highest_item', 'kb/triage.md#combining'),
-  ('tie_break', NULL, 'older_first', 'kb/triage.md#tie-break'), ('loss_limit', 2, NULL, 'kb/operations.md#loss-limit'),
-  ('post_x_km', 0, NULL, 'kb/fleet.md#grid'), ('post_y_km', 0, NULL, 'kb/fleet.md#grid'),
-  ('distance', NULL, 'straight_line', 'kb/fleet.md#grid');
-INSERT INTO drone_types (type_id, name, payload_kg, range_km, battery_reserve, round_trip, speed_kmh, kb_ref) VALUES
-  ('fpv-fiber-10', 'Fiber FPV, 10 km class', 3.0, 24, 0.2, 1, 60, 'kb/fleet.md#drone-types');
-INSERT INTO spool_types (type_id, length_km, weight_kg, slack_factor, spent, kb_ref) VALUES
-  ('spool-5km', 5, 0.5, 1.2, 1, 'kb/fleet.md#spool-types'), ('spool-10km', 10, 0.9, 1.2, 1, 'kb/fleet.md#spool-types');
-"""
-NOW = datetime.now(UTC)
-TREE_LINE, TOWER = (4.2, 6.1), (-2.0, 3.5)
-
-
-def ago(minutes: float) -> str:
-    return (NOW - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def request(db, rid: str, place=TREE_LINE, minutes: float = 0, casualties: int = 0, status: str = "open", **items: int):
-    x, y = place or (None, None)
-    rows = [{"sku": sku, "requested": qty, "quote": "q"} for sku, qty in items.items()]
-    store.save_request(
-        db,
-        {"id": rid, "status": status, "sender": "Birch-2", "x_km": x, "y_km": y, "casualties": casualties,
-         "received_at": ago(minutes), "items": rows},
-    )  # fmt: skip
-
-
-@pytest.fixture
-def db(tmp_path):
-    db = store.connect(tmp_path / "bhl.db")
-    db.executescript(KB)
-    store.init_db(db)
-    fleet = [{"drone_id": d, "type_id": "fpv-fiber-10"} for d in ("D-1", "D-2", "D-3")]
-    store.seed(db, {"fleet": fleet, "spools": {"spool-10km": 5}, "stock": {"tourniquet": 40, "water_l": 10}})
-    return db
+from agent.numbers import KBError, Unusable
 
 
 def ids(db, now: datetime = NOW) -> list[str]:
@@ -154,10 +98,6 @@ def test_drones_and_stock_follow_an_approved_flight(db) -> None:
     assert [(s["type_id"], s["on_hand"]) for s in stock["spools"]] == [("spool-10km", 4)]
 
 
-def proposal(request_id: str = "R-1", drone: str = "D-1", spool: str = "spool-10km", **items: int) -> dict:
-    return {"request_id": request_id, "drone_id": drone, "spool_type_id": spool, "items": items}
-
-
 def failed(result: dict) -> list[str]:
     return [c["check"] for c in result["checks"] if not c["ok"]]
 
@@ -188,6 +128,13 @@ def test_check_names_a_request_that_is_held_or_unclear(db) -> None:
     assert failed(state.check(db, proposal("R-2", tourniquet=1))) == ["request"]
 
 
+def test_a_missing_kb_param_is_a_kb_error(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    db.execute("DELETE FROM kb_params WHERE key = 'casualty_points'")
+    with pytest.raises(KBError, match="casualty_points"):
+        state.queue(db)
+
+
 def test_check_refuses_an_empty_load(db) -> None:
     request(db, "R-1", tourniquet=1)
     with pytest.raises(ValueError, match="whole numbers"):
@@ -213,5 +160,5 @@ def test_check_reports_a_spool_type_that_is_not_in_stock(db) -> None:
 def test_check_tells_the_model_about_an_id_that_does_not_exist(db, change: dict, message: str) -> None:
     request(db, "R-1", tourniquet=1)
     request(db, "R-nowhere", place=None, tourniquet=1)
-    with pytest.raises(LookupError, match=message):
+    with pytest.raises(Unusable, match=message):
         state.check(db, proposal(tourniquet=1) | change)

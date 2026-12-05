@@ -38,6 +38,7 @@ class Round:
     proposal: dict | None = None
     rejected: list[dict] = field(default_factory=list)  # {"attempt", "proposal", "tag", "text"}: shown to the model
     notes: list[str] = field(default_factory=list)  # what else the model must hear before it tries again
+    refusals: list[str] = field(default_factory=list)  # keys of proposals the store refused at approval
     strikes: int = 0
 
     @property
@@ -62,6 +63,9 @@ class Round:
             if proposal_key(old["proposal"]) == key:
                 self._strike(f"Already rejected in this round ({old['tag']}: {old['text'] or 'no comment'}).")
                 return False
+        if key in self.refusals:  # without this a model that repeats itself would loop: a refusal costs no attempt
+            self._strike("The store already refused this exact proposal in this round.")
+            return False
         self.proposal, self.strikes, self.state = proposal, 0, State.AWAITING_DECISION
         return True
 
@@ -81,6 +85,7 @@ class Round:
         """The store refused the approved flight (the state changed meanwhile): same attempt, the model tries again."""
         self._expect(State.AWAITING_DECISION)
         self.notes.append(reason)
+        self.refusals.append(proposal_key(self.proposal))
         self.proposal, self.state = None, State.COMPOSING
 
     def reject(self, tag: str) -> None:

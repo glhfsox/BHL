@@ -2,7 +2,7 @@
 
 import pytest
 
-from agent.numbers import flight_checks, score
+from agent.numbers import KBError, flight_checks, score
 
 
 def num(value: float, ref: str = "kb/x.md#y") -> dict:
@@ -60,7 +60,7 @@ def test_score_terms_are_capped() -> None:
 
 
 def test_a_rule_this_code_does_not_know_is_an_error() -> None:
-    with pytest.raises(ValueError, match="score_combine"):
+    with pytest.raises(KBError, match="score_combine"):
         score([LIFE], 0, 0, PARAMS | {"score_combine": text("max")})
 
 

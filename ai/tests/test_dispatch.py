@@ -1,0 +1,280 @@
+"""One /next round and the operator's commands on the real store, with a scripted "model" and a scripted operator."""
+
+import asyncio
+import json
+
+import pytest
+import store
+from storekit import TOWER, proposal, request
+
+from agent import dispatch, state
+from agent.round import State
+
+
+class Operator:
+    def __init__(self, *choices) -> None:
+        self.choices, self.asked, self.said = list(choices), [], []
+
+    async def ask(self, title: str):
+        self.asked.append(title)
+        choice = self.choices.pop(0)
+        return choice() if callable(choice) else choice
+
+    async def say(self, text: str) -> None:
+        self.said.append(text)
+
+
+def script(*proposals):
+    left = iter(proposals)
+
+    async def compose(db, round):
+        return next(left, None)
+
+    return compose
+
+
+def play(db, operator: Operator, *proposals):
+    return asyncio.run(dispatch.next_round(db, script(*proposals), operator.ask, operator.say))
+
+
+def events(db, *types: str) -> list[tuple]:
+    return [(e["type"], json.loads(e["payload"])) for e in store.events_after(db, 0, types or None)]
+
+
+def flights(db) -> list[tuple]:
+    return [tuple(f) for f in db.execute("SELECT flight_id, request_id, drone_id, status FROM flights")]
+
+
+ROUND = ("round_started", "proposal_made", "proposal_approved", "proposal_rejected", "round_ended")
+
+
+def test_approve_creates_the_flight_and_logs_the_round(db) -> None:
+    request(db, "R-1", minutes=14, casualties=2, tourniquet=6, water_l=4)
+    operator = Operator("approve")
+    round = play(db, operator, proposal(tourniquet=6, water_l=1))
+    assert round.state is State.APPROVED and flights(db) == [("F-1", "R-1", "D-1", "approved")]
+    assert "NEXT DELIVERY   request R-1 → Birch-2" in operator.said[0]
+    assert "partial, left for later: 3 water_l" in operator.said[0] and "= 127" in operator.said[0]
+    assert operator.asked == ["Send to Birch-2 with D-1"] and operator.said[-1] == "Approved: flight F-1 created."
+    log = events(db, *ROUND)
+    assert [kind for kind, _ in log] == ["round_started", "proposal_made", "proposal_approved", "round_ended"]
+    made, approved = log[1][1], log[2][1]
+    assert made["proposal"] == proposal(tourniquet=6, water_l=1) and made["score"]["total"] == 127
+    assert (approved["round_id"], approved["attempt"]) == (round.id, 1)
+    assert [c["check"] for c in approved["checks"]] == ["weight", "battery", "fiber", "stock", "need", "drone", "request"]
+    assert log[3][1] == {"round_id": round.id, "state": "approved"}
+
+
+def test_skip_hides_the_request_and_the_next_proposal_is_attempt_two(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    request(db, "R-2", TOWER, tourniquet=1)
+    round = play(db, Operator("skip", "approve"), proposal(tourniquet=2), proposal("R-2", "D-2", tourniquet=1))
+    assert round.state is State.APPROVED and flights(db) == [("F-1", "R-2", "D-2", "approved")]
+    (_, rejected), (_, approved) = events(db, "proposal_rejected", "proposal_approved")
+    assert (rejected["attempt"], rejected["reason_tag"], rejected["reason_text"]) == (1, "skip", "")
+    assert rejected["proposal"]["request_id"] == "R-1" and approved["attempt"] == 2
+    assert [r["request_id"] for r in state.queue(db)] == []  # R-1 skipped, R-2 fully in flight
+
+
+def test_hold_takes_the_request_out_of_the_queue(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    operator = Operator("hold")
+    round = play(db, operator, proposal(tourniquet=2))
+    assert round.state is State.NOTHING and operator.said[-1] == "Nothing to propose."
+    assert state.request(db, "R-1")["held"]
+    assert [kind for kind, _ in events(db)][-3:] == ["proposal_rejected", "request_held", "round_ended"]
+
+
+def test_drone_unavailable_sends_the_drone_to_maintenance(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    play(db, Operator("drone_unavailable"), proposal(tourniquet=2))
+    assert [d["drone_id"] for d in state.drones(db)] == ["D-2", "D-3"]
+    assert events(db, "proposal_rejected")[0][1]["reason_tag"] == "drone_unavailable"
+
+
+def test_a_rejection_stands_when_the_store_will_not_act_on_it(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    request(db, "R-2", TOWER, tourniquet=1)
+    store.approve_flight(db, "R-2", "D-2", "spool-10km", {"tourniquet": 1})
+    operator = Operator("drone_unavailable")
+    play(db, operator, proposal(drone="D-2", tourniquet=2))  # D-2 is in the air: shown with the drone check failed
+    assert operator.asked == ["Send to Birch-2 with D-2 — 1 checks FAILED: drone"]
+    assert "the store changed nothing (drone_busy" in operator.said[1]
+    assert len(events(db, "proposal_rejected")) == 1
+
+
+def test_other_reason_waits_for_the_operators_words_then_goes_on(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    operator, compose = Operator("other", "approve"), script(proposal(tourniquet=2), proposal(drone="D-2", tourniquet=2))
+    round = asyncio.run(dispatch.next_round(db, compose, operator.ask, operator.say))
+    assert round.state is State.AWAITING_REASON and operator.said[-1].startswith("Why not?")
+    assert events(db, "proposal_rejected", "round_ended") == []
+    asyncio.run(dispatch.reason(db, round, "too close to the front", compose, operator.ask, operator.say))
+    assert round.state is State.APPROVED and flights(db) == [("F-1", "R-1", "D-2", "approved")]
+    rejected = events(db, "proposal_rejected")[0][1]
+    assert (rejected["reason_tag"], rejected["reason_text"], rejected["attempt"]) == ("other", "too close to the front", 1)
+
+
+def test_cancel_while_waiting_for_the_reason(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    operator = Operator("other")
+    round = play(db, operator, proposal(tourniquet=2))
+    asyncio.run(dispatch.cancel(db, round, operator.say))
+    assert round.state is State.CANCELLED and operator.said[-1] == "Round cancelled."
+    assert [kind for kind, _ in events(db, *ROUND)] == ["round_started", "proposal_made", "round_ended"]
+
+
+def test_three_rejections_end_the_round(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    operator = Operator("skip", "skip", "skip")
+    round = play(db, operator, *(proposal(drone=d, tourniquet=2) for d in ("D-1", "D-2", "D-3", "D-1")))
+    assert round.state is State.EXHAUSTED and operator.said[-1].startswith("Three proposals rejected")
+    assert len(events(db, "proposal_rejected")) == 3 and flights(db) == []
+    assert "queue place not in the queue" in operator.said[1]  # skipped at attempt 1, proposed again at attempt 2
+
+
+@pytest.mark.parametrize("choice", [None, "no-such-option"])
+def test_a_cancelled_dialog_changes_nothing(db, choice) -> None:
+    request(db, "R-1", tourniquet=2)
+    round = play(db, Operator(choice), proposal(tourniquet=2))
+    assert round.state is State.CANCELLED and flights(db) == []
+    assert events(db, "round_ended")[0][1]["state"] == "cancelled" and events(db, "proposal_rejected") == []
+
+
+def take_the_drone(db):
+    def choose() -> str:  # another flight takes D-1 while the card is on the screen
+        store.approve_flight(db, "R-2", "D-1", "spool-10km", {"tourniquet": 1})
+        return "approve"
+
+    return choose
+
+
+def test_a_store_refusal_costs_no_attempt(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    request(db, "R-2", TOWER, tourniquet=1)
+    operator = Operator(take_the_drone(db), "approve")
+    round = play(db, operator, proposal(tourniquet=2), proposal(drone="D-2", tourniquet=2))
+    assert "The store refused this flight (drone_not_ready: D-1 is in_flight)" in operator.said[1]
+    assert round.state is State.APPROVED and events(db, "proposal_approved")[-1][1]["attempt"] == 1
+    assert events(db, "proposal_rejected") == []
+    refused = events(db, "proposal_refused")[0][1]
+    assert (refused["attempt"], refused["refusal"], refused["proposal"]["drone_id"]) == (1, "drone_not_ready", "D-1")
+
+
+def test_repeating_what_the_store_refused_fails_the_round_instead_of_looping(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    request(db, "R-2", TOWER, tourniquet=1)
+    operator = Operator(take_the_drone(db))
+    round = play(db, operator, *[proposal(tourniquet=2)] * 5)
+    assert round.state is State.FAILED and len(operator.asked) == 1
+    assert operator.said[-1].startswith("No usable proposal, twice in a row")
+
+
+@pytest.mark.parametrize(
+    ("bad", "said"),
+    [
+        (proposal(drone="D-9", tourniquet=1), "unknown drone 'D-9'"),
+        (proposal("R-9", tourniquet=1), "unknown request 'R-9'"),
+        (proposal(gold=1), "unknown items"),
+        (proposal(), "positive whole numbers"),
+        (proposal(tourniquet=1.5), "positive whole numbers"),
+        ({"request_id": "R-1"}, "a proposal is"),
+        ("R-1 with D-1", "a proposal is"),
+    ],
+)
+def test_two_unusable_proposals_in_a_row_fail_the_round(db, bad, said: str) -> None:
+    request(db, "R-1", tourniquet=2)
+    operator = Operator()
+    round = play(db, operator, bad, bad, proposal(tourniquet=2))
+    assert round.state is State.FAILED and operator.asked == [] and said in operator.said[-1]
+    assert [kind for kind, _ in events(db, *ROUND)] == ["round_started", "round_ended"]
+
+
+def test_one_unusable_proposal_is_forgiven(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    round = play(db, Operator("approve"), proposal(drone="D-9", tourniquet=2), proposal(tourniquet=2))
+    assert round.state is State.APPROVED and round.attempt == 1
+
+
+def test_a_knowledge_base_this_code_cannot_read_is_an_error_not_the_models_mistake(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    db.execute("ALTER TABLE drone_types RENAME COLUMN round_trip TO two_way")
+    with pytest.raises(IndexError):
+        play(db, Operator(), proposal(tourniquet=2), proposal(tourniquet=2))
+
+
+def test_no_proposals_is_nothing_to_propose(db) -> None:
+    operator = Operator()
+    assert play(db, operator).state is State.NOTHING and operator.said == ["Nothing to propose."]
+
+
+def test_proposals_from_a_file(db, tmp_path) -> None:
+    request(db, "R-1", tourniquet=2)
+    path = tmp_path / "proposals.json"
+    path.write_text(json.dumps([proposal(tourniquet=2)]))
+    operator = Operator("approve")
+    asyncio.run(dispatch.next_round(db, dispatch.scripted(str(path)), operator.ask, operator.say))
+    assert flights(db) == [("F-1", "R-1", "D-1", "approved")]
+
+
+@pytest.mark.parametrize("content", [None, "{not json", "7"])
+def test_a_proposal_file_that_cannot_be_read_fails_the_round(db, tmp_path, content) -> None:
+    path = tmp_path / "proposals.json"
+    if content is not None:
+        path.write_text(content)
+    operator = Operator()
+    round = asyncio.run(dispatch.next_round(db, dispatch.scripted(str(path)), operator.ask, operator.say))
+    assert round.state is State.FAILED and "cannot read the proposals" in operator.said[-1]
+
+
+# Operator commands ----------------------------------------------------------------------------------------------
+
+
+def test_outcome_lists_and_reports_a_flight(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    assert dispatch.outcome(db, "") == "No flights to report."
+    store.approve_flight(db, "R-1", "D-1", "spool-10km", {"tourniquet": 2})
+    assert dispatch.outcome(db, "").startswith("F-1  approved  R-1  D-1  since ")
+    reply = dispatch.outcome(db, "F-1 lost fiber break")
+    assert reply == "F-1 reported lost by the operator. Request R-1 is open; drone D-1 is lost."
+    report = events(db, "flight_report")[0][1]
+    assert (report["source"], report["cause"]) == ("operator", "fiber break") and dispatch.outcome(db, "") == "No flights to report."
+
+
+def test_outcome_delivered_closes_the_request(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    store.approve_flight(db, "R-1", "D-1", "spool-10km", {"tourniquet": 2})
+    assert dispatch.outcome(db, "F-1 delivered").endswith("Request R-1 is closed; drone D-1 is ready.")
+
+
+@pytest.mark.parametrize(
+    ("command", "arg", "reason"),
+    [
+        (dispatch.outcome, "F-9 lost", "unknown_flight"),
+        (dispatch.outcome, "F-1 vanished", "bad_outcome"),
+        (dispatch.release, "R-1", "not_held"),
+        (dispatch.release, "R-9", "unknown_request"),
+        (dispatch.drone, "D-1 ready", "no_change"),
+        (dispatch.drone, "D-9 ready", "unknown_drone"),
+        (dispatch.drone, "D-1 lost", "bad_status"),
+    ],
+)
+def test_the_stores_refusal_reaches_the_caller(db, command, arg: str, reason: str) -> None:
+    request(db, "R-1", tourniquet=2)
+    with pytest.raises(store.Refused) as refusal:
+        command(db, arg)
+    assert refusal.value.reason == reason
+
+
+@pytest.mark.parametrize(("command", "arg"), [(dispatch.outcome, "F-1"), (dispatch.release, ""), (dispatch.drone, "D-1")])
+def test_a_command_without_its_arguments_shows_the_usage(db, command, arg: str) -> None:
+    assert command(db, arg).startswith("Usage: /")
+
+
+def test_release_and_drone_undo_the_buttons(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    play(db, Operator("hold"), proposal(tourniquet=2))
+    play(db, Operator("drone_unavailable"), proposal(drone="D-2", tourniquet=2))  # shown with the request check failed
+    assert dispatch.release(db, "R-1") == "R-1 is back in the queue."
+    assert dispatch.drone(db, "D-2 ready") == "D-2 is now ready."
+    assert not state.request(db, "R-1")["held"] and len(state.drones(db)) == 3

@@ -85,6 +85,14 @@ def test_store_refusal_keeps_the_attempt() -> None:
     assert (r.state, r.attempt, r.notes, r.rejected) == (State.COMPOSING, 1, ["drone D-3 is lost"], [])
 
 
+def test_repeating_a_proposal_the_store_refused_is_a_strike() -> None:
+    r = Round("1")
+    r.propose(proposal())
+    r.refused("no stock")
+    assert not r.propose(proposal()) and r.strikes == 1
+    assert r.propose(proposal(drone="D-4")) and r.attempt == 1
+
+
 def test_nothing_to_propose_and_cancel() -> None:
     r = Round("1")
     r.nothing()

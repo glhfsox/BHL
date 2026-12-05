@@ -6,13 +6,59 @@ Plain SQL on the shared SQLite file (contracts/data/store.md, knowledge-base.md)
 
 from datetime import UTC, datetime, timedelta
 
-from .numbers import distance, flight_checks, rule, score
+from .numbers import KBError, Unusable, distance, flight_checks, rule, score
 
 SKIP_MINUTES = 10  # "Skip for now" hides a request this long, or until intake changes it
 
 
+class _Params(dict):
+    def __missing__(self, key):
+        raise KBError(f"kb_params has no {key!r}")
+
+
 def _params(db) -> dict:
-    return {row["key"]: row for row in db.execute("SELECT * FROM kb_params")}
+    return _Params((row["key"], row) for row in db.execute("SELECT * FROM kb_params"))
+
+
+_REQUEST = """SELECT r.id, r.sender, r.x_km, r.y_km, r.location_note, r.casualties, r.received_at, s.state, s.held,
+                     (SELECT COUNT(*) FROM flights f
+                       WHERE f.status = 'lost' AND f.dest_x_km = r.x_km AND f.dest_y_km = r.y_km) AS lost_flights
+              FROM requests r JOIN v_request_state s ON s.request_id = r.id"""
+
+
+def _row(db, r, params: dict, now: datetime) -> dict:
+    items = db.execute(
+        """SELECT n.sku, i.name, i.unit, i.unit_weight_kg, n.requested, n.delivered, n.in_flight,
+                  n.planned_need AS still_needed, l.id, l.points, l.kb_ref
+           FROM v_item_needs n JOIN items i ON i.sku = n.sku JOIN urgency_levels l ON l.id = i.urgency_level
+           WHERE n.request_id = ? ORDER BY n.sku""",
+        (r["id"],),
+    ).fetchall()
+    received = datetime.fromisoformat(r["received_at"])
+    if received.tzinfo is None:
+        received = received.replace(tzinfo=UTC)  # the contracts say UTC; a missing "Z" must not empty the queue
+    waiting = int((now - received).total_seconds() // 60)
+    # The level is that of what is still to send: tourniquets already in the air do not keep water on top.
+    levels = [i for i in items if i["still_needed"]]
+    shown = ("sku", "name", "unit", "unit_weight_kg", "requested", "delivered", "in_flight", "still_needed")
+    return {
+        "request_id": r["id"],
+        "sender": r["sender"],
+        "state": r["state"],
+        "held": bool(r["held"]),
+        "x_km": r["x_km"],
+        "y_km": r["y_km"],
+        "location_note": r["location_note"],
+        "distance_km": None if r["x_km"] is None else distance(r["x_km"], r["y_km"], params),
+        "casualties": r["casualties"],
+        "waiting_min": waiting,
+        "score": score(levels, r["casualties"], waiting, params) if levels else None,  # None: nothing left to send
+        "lost_flights": r["lost_flights"],  # to this place
+        "loss_limit_reached": r["lost_flights"] >= params["loss_limit"]["value_num"],
+        "items": [{key: i[key] for key in shown} for i in items],
+        "inbox": [m["inbox_id"] for m in db.execute(
+            "SELECT inbox_id FROM request_messages WHERE request_id = ? ORDER BY inbox_id", (r["id"],))],
+    }  # fmt: skip
 
 
 def queue(db, now: datetime | None = None) -> list[dict]:
@@ -21,11 +67,8 @@ def queue(db, now: datetime | None = None) -> list[dict]:
     params = _params(db)
     rule(params, "tie_break", "older_first")
     requests = db.execute(
-        """SELECT r.id, r.sender, r.x_km, r.y_km, r.location_note, r.casualties, r.received_at, s.state,
-                  (SELECT COUNT(*) FROM flights f
-                    WHERE f.status = 'lost' AND f.dest_x_km = r.x_km AND f.dest_y_km = r.y_km) AS lost_flights
-           FROM requests r JOIN v_request_state s ON s.request_id = r.id
-           WHERE s.state IN ('open', 'in_progress') AND NOT s.held AND s.planned_need > 0 AND r.x_km IS NOT NULL
+        _REQUEST
+        + """ WHERE s.state IN ('open', 'in_progress') AND NOT s.held AND s.planned_need > 0 AND r.x_km IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM events e
                               WHERE e.request_id = r.id AND e.type = 'proposal_rejected'
                                 AND json_extract(e.payload, '$.reason_tag') = 'skip'
@@ -36,39 +79,14 @@ def queue(db, now: datetime | None = None) -> list[dict]:
            ORDER BY r.received_at, r.id""",
         ((now - timedelta(minutes=SKIP_MINUTES)).strftime("%Y-%m-%dT%H:%M:%SZ"),),
     ).fetchall()
-    out = []
-    for r in requests:
-        items = db.execute(
-            """SELECT n.sku, i.name, i.unit, i.unit_weight_kg, n.requested, n.delivered, n.in_flight,
-                      n.planned_need AS still_needed, l.id, l.points, l.kb_ref
-               FROM v_item_needs n JOIN items i ON i.sku = n.sku JOIN urgency_levels l ON l.id = i.urgency_level
-               WHERE n.request_id = ? ORDER BY n.sku""",
-            (r["id"],),
-        ).fetchall()
-        received = datetime.fromisoformat(r["received_at"])
-        if received.tzinfo is None:
-            received = received.replace(tzinfo=UTC)  # the contracts say UTC; a missing "Z" must not empty the queue
-        waiting = int((now - received).total_seconds() // 60)
-        shown = ("sku", "name", "unit", "unit_weight_kg", "requested", "delivered", "in_flight", "still_needed")
-        out.append(
-            {
-                "request_id": r["id"],
-                "sender": r["sender"],
-                "state": r["state"],
-                "x_km": r["x_km"],
-                "y_km": r["y_km"],
-                "location_note": r["location_note"],
-                "distance_km": distance(r["x_km"], r["y_km"], params),
-                "casualties": r["casualties"],
-                "waiting_min": waiting,
-                # The level is that of what is still to send: tourniquets already in the air do not keep water on top.
-                "score": score([i for i in items if i["still_needed"]], r["casualties"], waiting, params),
-                "lost_flights": r["lost_flights"],  # to this place
-                "loss_limit_reached": r["lost_flights"] >= params["loss_limit"]["value_num"],
-                "items": [{key: i[key] for key in shown} for i in items],
-            }
-        )
-    return sorted(out, key=lambda request: -request["score"]["total"])  # stable: equal scores stay older first
+    rows = [_row(db, r, params, now) for r in requests]
+    return sorted(rows, key=lambda request: -request["score"]["total"])  # stable: equal scores stay older first
+
+
+def request(db, request_id: str, now: datetime | None = None) -> dict:
+    """One request as queue() shows it, also when it is not in the queue (held, skipped, nothing left to send)."""
+    now = (now or datetime.now(UTC)).astimezone(UTC)
+    return _row(db, _one(db, _REQUEST + " WHERE r.id = ?", request_id, "request"), _params(db), now)
 
 
 def drones(db) -> list[dict]:
@@ -95,7 +113,7 @@ def stock(db) -> dict:
 def _one(db, sql: str, key: str, what: str):
     row = db.execute(sql, (key,)).fetchone()
     if row is None:
-        raise LookupError(f"unknown {what} {key!r}")
+        raise Unusable(f"unknown {what} {key!r}")
     return row
 
 
@@ -103,9 +121,9 @@ def check(db, proposal: dict) -> dict:
     """Every check of one proposed flight: {request_id, drone_id, spool_type_id, items: {sku: qty}}.
 
     Weight, battery, fiber and stock from numbers.py, plus what the store would refuse on approval: more than the
-    request still needs, a drone that is not ready, a request that is held or not open. A LookupError (an id that
-    does not exist, a request without a place) or a ValueError (an empty load, a quantity that is not a whole number
-    above zero) is an answer for the model, not a card for the operator.
+    request still needs, a drone that is not ready, a request that is held or not open. Unusable (an id that does not
+    exist, a request without a place, an empty load, a quantity that is not a whole number above zero) is an answer
+    for the model, not a card for the operator.
     """
     load = proposal["items"]
     request = _one(
@@ -116,7 +134,7 @@ def check(db, proposal: dict) -> dict:
         "request",
     )
     if request["x_km"] is None:
-        raise LookupError(f"request {request['id']!r} has no location")
+        raise Unusable(f"request {request['id']!r} has no location")
     drone = _one(
         db,
         "SELECT f.status, t.* FROM fleet f JOIN drone_types t ON t.type_id = f.type_id WHERE f.drone_id = ?",
@@ -132,7 +150,7 @@ def check(db, proposal: dict) -> dict:
     )
     items = {i["sku"]: i for i in db.execute(f"SELECT * FROM items WHERE sku IN ({','.join('?' * len(load))})", list(load))}
     if unknown := sorted(set(load) - set(items)):
-        raise LookupError(f"unknown items {unknown}")
+        raise Unusable(f"unknown items {unknown}")
     on_hand = dict(db.execute("SELECT sku, on_hand FROM v_stock").fetchall())
     result = flight_checks(
         request["x_km"], request["y_km"], load, drone, spool, items, on_hand, spool["on_hand"], _params(db)
