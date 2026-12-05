@@ -1,0 +1,253 @@
+"""Write functions other zones call. Each one is a single transaction that
+changes state and appends its event, so state and log never disagree (D3, D4)."""
+import json
+import math
+
+from .db import append_event, now, tx
+
+DRONE_STATUSES_SET_BY_OPERATOR = ("ready", "maintenance")
+OUTCOMES = ("delivered", "lost", "returned")
+
+
+class Refused(Exception):
+    """A write the store will not do. `reason` is a short machine tag."""
+
+    def __init__(self, reason, detail=""):
+        super().__init__(f"{reason}: {detail}" if detail else reason)
+        self.reason = reason
+        self.detail = detail
+
+
+# Requests (intake) ------------------------------------------------------------
+
+REQUEST_FIELDS = ("status", "sender", "sender_quote", "x_km", "y_km", "location_source", "location_note",
+                  "casualties", "casualties_quote", "clarification")
+
+
+def save_request(conn, request, inbox_id=None):
+    """Create a request or update it (a repeat from the same sender, I3).
+
+    `request`: {"id", "status", "items": [{"sku", "requested", "quote"}], ...REQUEST_FIELDS}.
+    When `inbox_id` is given, that inbox row is linked and marked done in the
+    same transaction (#35). Returns "created" or "updated"."""
+    rid = request["id"]
+    fields = {k: request.get(k) for k in REQUEST_FIELDS}
+    fields["casualties"] = fields["casualties"] or 0
+    t = now()
+    with tx(conn):
+        exists = conn.execute("SELECT 1 FROM requests WHERE id = ?", (rid,)).fetchone()
+        if exists:
+            conn.execute(f"UPDATE requests SET {', '.join(f'{k} = ?' for k in fields)}, updated_at = ? WHERE id = ?",
+                         (*fields.values(), t, rid))
+            conn.execute("DELETE FROM request_items WHERE request_id = ?", (rid,))
+        else:
+            conn.execute(f"INSERT INTO requests (id, {', '.join(fields)}, received_at, updated_at) "
+                         f"VALUES (?, {', '.join('?' * len(fields))}, ?, ?)",
+                         (rid, *fields.values(), request.get("received_at") or t, t))
+        conn.executemany("INSERT INTO request_items (request_id, sku, requested, quote) VALUES (?, ?, ?, ?)",
+                         [(rid, i["sku"], i["requested"], i["quote"]) for i in request.get("items", [])])
+        if inbox_id is not None:
+            conn.execute("INSERT OR IGNORE INTO request_messages (request_id, inbox_id) VALUES (?, ?)", (rid, inbox_id))
+            conn.execute("UPDATE inbox SET status = 'done', processed_at = ? WHERE id = ?", (t, inbox_id))
+        kind = "updated" if exists else "created"
+        append_event(conn, f"request_{kind}", request_id=rid,
+                     payload={"inbox_id": inbox_id, "status": fields["status"],
+                              "items": {i["sku"]: i["requested"] for i in request.get("items", [])}})
+    return kind
+
+
+def hold_request(conn, request_id, reason=""):
+    with tx(conn):
+        if conn.execute("UPDATE requests SET held_at = ?, held_reason = ? WHERE id = ? AND held_at IS NULL",
+                        (now(), reason, request_id)).rowcount == 0:
+            _refuse_missing(conn, "requests", "id", request_id, "already_held")
+        append_event(conn, "request_held", request_id=request_id, payload={"reason": reason})
+
+
+def release_request(conn, request_id):
+    with tx(conn):
+        if conn.execute("UPDATE requests SET held_at = NULL, held_reason = NULL WHERE id = ? AND held_at IS NOT NULL",
+                        (request_id,)).rowcount == 0:
+            _refuse_missing(conn, "requests", "id", request_id, "not_held")
+        append_event(conn, "request_released", request_id=request_id)
+
+
+# Fleet (operator) -------------------------------------------------------------
+
+def set_drone_status(conn, drone_id, status, reason=""):
+    """Operator takes a drone out (`maintenance`) or brings it back (`ready`)."""
+    if status not in DRONE_STATUSES_SET_BY_OPERATOR:
+        raise Refused("bad_status", f"operator sets only {DRONE_STATUSES_SET_BY_OPERATOR}")
+    with tx(conn):
+        row = conn.execute("SELECT status FROM fleet WHERE drone_id = ?", (drone_id,)).fetchone()
+        if not row:
+            raise Refused("unknown_drone", drone_id)
+        if row["status"] not in DRONE_STATUSES_SET_BY_OPERATOR:
+            raise Refused("drone_busy", f"{drone_id} is {row['status']}")
+        conn.execute("UPDATE fleet SET status = ?, status_reason = ? WHERE drone_id = ?", (status, reason or None, drone_id))
+        append_event(conn, "drone_ready" if status == "ready" else "drone_unavailable",
+                     payload={"drone_id": drone_id, "reason": reason})
+
+
+# Flights ----------------------------------------------------------------------
+
+def approve_flight(conn, request_id, drone_id, spool_type_id, cargo, payload=None):
+    """D3: request open and not held, cargo within planned need and stock,
+    drone ready, spool on hand; then the flight, its cargo and
+    `proposal_approved`. `cargo` = {sku: qty}. Returns the flight id or raises
+    Refused. Limits (weight, battery, fiber) are the agent's checks, not ours."""
+    if not cargo or any(q <= 0 for q in cargo.values()):
+        raise Refused("empty_cargo")
+    with tx(conn):
+        req = conn.execute("SELECT r.x_km, r.y_km, s.state, s.held FROM requests r "
+                           "JOIN v_request_state s ON s.request_id = r.id WHERE r.id = ?", (request_id,)).fetchone()
+        if not req:
+            raise Refused("unknown_request", request_id)
+        if req["state"] not in ("open", "in_progress"):
+            raise Refused("request_not_open", req["state"])
+        if req["held"]:
+            raise Refused("request_held", request_id)
+        if req["x_km"] is None:
+            raise Refused("no_location", request_id)
+        need = {r["sku"]: r["planned_need"] for r in
+                conn.execute("SELECT sku, planned_need FROM v_item_needs WHERE request_id = ?", (request_id,))}
+        for sku, qty in cargo.items():
+            if qty > need.get(sku, 0):
+                raise Refused("over_need", f"{sku}: {qty} > {need.get(sku, 0)}")
+            on_hand = conn.execute("SELECT on_hand FROM v_stock WHERE sku = ?", (sku,)).fetchone()
+            if not on_hand or on_hand["on_hand"] < qty:
+                raise Refused("no_stock", f"{sku}: {qty} > {on_hand['on_hand'] if on_hand else 0}")
+        drone = conn.execute("SELECT status FROM fleet WHERE drone_id = ?", (drone_id,)).fetchone()
+        if not drone:
+            raise Refused("unknown_drone", drone_id)
+        if drone["status"] != "ready":
+            raise Refused("drone_not_ready", f"{drone_id} is {drone['status']}")
+        spool = conn.execute("SELECT on_hand FROM v_spools WHERE spool_type_id = ?", (spool_type_id,)).fetchone()
+        if not spool or spool["on_hand"] <= 0:
+            raise Refused("no_spool", spool_type_id)
+
+        weights = dict(conn.execute(f"SELECT sku, unit_weight_kg FROM items WHERE sku IN ({','.join('?' * len(cargo))})",
+                                    list(cargo)).fetchall())
+        cargo_kg = round(sum(weights[s] * q for s, q in cargo.items()), 3)
+        post_x, post_y = _post(conn)
+        distance = round(math.hypot(req["x_km"] - post_x, req["y_km"] - post_y), 3)
+        n = conn.execute("SELECT COUNT(*) FROM flights").fetchone()[0] + 1
+        flight_id = f"F-{n}"
+        conn.execute("INSERT INTO flights (flight_id, request_id, drone_id, spool_type_id, dest_x_km, dest_y_km, "
+                     "distance_km, cargo_kg, approved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     (flight_id, request_id, drone_id, spool_type_id, req["x_km"], req["y_km"], distance, cargo_kg, now()))
+        conn.executemany("INSERT INTO flight_cargo (flight_id, sku, loaded) VALUES (?, ?, ?)",
+                         [(flight_id, s, q) for s, q in cargo.items()])
+        conn.execute("UPDATE fleet SET status = 'in_flight', status_reason = NULL WHERE drone_id = ?", (drone_id,))
+        append_event(conn, "proposal_approved", request_id=request_id, flight_id=flight_id,
+                     payload={**(payload or {}), "drone_id": drone_id, "spool_type_id": spool_type_id,
+                              "items": cargo, "distance_km": distance, "cargo_kg": cargo_kg})
+    return flight_id
+
+
+def start_flight(conn, flight_id, expected_min, at=None):
+    """Simulator: the drone took off."""
+    at = at or now()
+    with tx(conn):
+        f = _flight(conn, flight_id)
+        if f["status"] != "approved":
+            raise Refused("not_approved", f"{flight_id} is {f['status']}")
+        conn.execute("UPDATE flights SET status = 'in_flight', departed_at = ?, expected_min = ? WHERE flight_id = ?",
+                     (at, expected_min, flight_id))
+        append_event(conn, "flight_in_flight", request_id=f["request_id"], flight_id=flight_id,
+                     payload={"drone_id": f["drone_id"], "expected_min": expected_min}, at=at)
+
+
+def mark_overdue(conn, flight_id, at=None):
+    """Simulator: no report after 2 × expected time (F3)."""
+    at = at or now()
+    with tx(conn):
+        f = _flight(conn, flight_id)
+        if f["status"] != "in_flight":
+            raise Refused("not_in_flight", f"{flight_id} is {f['status']}")
+        conn.execute("UPDATE flights SET status = 'overdue' WHERE flight_id = ?", (flight_id,))
+        append_event(conn, "flight_overdue", request_id=f["request_id"], flight_id=flight_id,
+                     payload={"drone_id": f["drone_id"], "expected_min": f["expected_min"]}, at=at)
+
+
+def report_flight(conn, report):
+    """Simulator or operator: how the flight ended. `report` has the OVERVIEW §5
+    shape: flight_id, outcome, cause, dropped [{sku, qty}], at_km, source,
+    reported_at. One report per flight; a repeat is refused."""
+    fid, outcome = report["flight_id"], report["outcome"]
+    if outcome not in OUTCOMES:
+        raise Refused("bad_outcome", outcome)
+    at = report.get("reported_at") or now()
+    with tx(conn):
+        f = _flight(conn, fid)
+        if f["status"] not in ("approved", "in_flight", "overdue"):
+            raise Refused("already_reported", f"{fid} is {f['status']}")
+        loaded = {r["sku"]: r["loaded"] for r in conn.execute("SELECT sku, loaded FROM flight_cargo WHERE flight_id = ?", (fid,))}
+        dropped = {d["sku"]: d["qty"] for d in report.get("dropped") or []}
+        if outcome == "delivered" and not report.get("dropped"):
+            dropped = dict(loaded)  # no list given: everything was dropped
+        for sku, qty in dropped.items():
+            if qty > loaded.get(sku, 0):
+                raise Refused("over_loaded", f"{sku}: dropped {qty} > loaded {loaded.get(sku, 0)}")
+        if outcome != "delivered" and any(dropped.values()):
+            raise Refused("dropped_not_delivered", outcome)
+        conn.executemany("UPDATE flight_cargo SET dropped = ? WHERE flight_id = ? AND sku = ?",
+                         [(dropped.get(s, 0), fid, s) for s in loaded])
+        conn.execute("UPDATE flights SET status = ?, outcome = ?, cause = ?, at_km = ?, report_source = ?, ended_at = ? "
+                     "WHERE flight_id = ?",
+                     (outcome, outcome, report.get("cause"), report.get("at_km"), report.get("source", "simulator"), at, fid))
+        conn.execute("UPDATE fleet SET status = ?, status_reason = ? WHERE drone_id = ?",
+                     ("lost", report.get("cause"), f["drone_id"]) if outcome == "lost" else ("ready", None, f["drone_id"]))
+        append_event(conn, "flight_report", request_id=f["request_id"], flight_id=fid, at=at,
+                     payload={"drone_id": f["drone_id"], "outcome": outcome, "cause": report.get("cause"),
+                              "dropped": [{"sku": s, "qty": q} for s, q in dropped.items() if q],
+                              "at_km": report.get("at_km"), "source": report.get("source", "simulator")})
+
+
+# Helpers ----------------------------------------------------------------------
+
+def _flight(conn, flight_id):
+    f = conn.execute("SELECT * FROM flights WHERE flight_id = ?", (flight_id,)).fetchone()
+    if not f:
+        raise Refused("unknown_flight", flight_id)
+    return f
+
+
+def _refuse_missing(conn, table, key, value, otherwise):
+    if not conn.execute(f"SELECT 1 FROM {table} WHERE {key} = ?", (value,)).fetchone():
+        raise Refused(f"unknown_{table.rstrip('s')}", value)
+    raise Refused(otherwise, value)
+
+
+def _post(conn):
+    """Post coordinates from kb_params if the KB is loaded, else (0, 0)."""
+    try:
+        rows = dict(conn.execute("SELECT key, value_num FROM kb_params WHERE key IN ('post_x_km', 'post_y_km')").fetchall())
+    except Exception:
+        return 0.0, 0.0
+    return rows.get("post_x_km", 0.0), rows.get("post_y_km", 0.0)
+
+
+def seed(conn, data):
+    """Load starting state: {"fleet": [...], "spools": {...}, "stock": {...}, "landmarks": [...]}."""
+    with tx(conn):
+        conn.executemany("INSERT INTO fleet (drone_id, type_id) VALUES (?, ?) ON CONFLICT (drone_id) DO UPDATE SET type_id = excluded.type_id",
+                         [(d["drone_id"], d["type_id"]) for d in data.get("fleet", [])])
+        conn.executemany("INSERT INTO spools (spool_type_id, initial_qty) VALUES (?, ?) "
+                         "ON CONFLICT (spool_type_id) DO UPDATE SET initial_qty = excluded.initial_qty",
+                         list(data.get("spools", {}).items()))
+        conn.executemany("INSERT INTO stock (sku, initial_qty) VALUES (?, ?) "
+                         "ON CONFLICT (sku) DO UPDATE SET initial_qty = excluded.initial_qty",
+                         list(data.get("stock", {}).items()))
+        for lm in data.get("landmarks", []):
+            conn.execute("INSERT INTO landmarks (name, x_km, y_km, note) VALUES (?, ?, ?, ?) "
+                         "ON CONFLICT (name) DO UPDATE SET x_km = excluded.x_km, y_km = excluded.y_km, note = excluded.note",
+                         (lm["name"], lm["x_km"], lm["y_km"], lm.get("note")))
+            conn.executemany("INSERT OR REPLACE INTO landmark_aliases (alias, name) VALUES (?, ?)",
+                             [(a.lower(), lm["name"]) for a in lm.get("aliases", [])])
+        append_event(conn, "store_seeded", payload={k: len(v) for k, v in data.items()})
+
+
+def load_json(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
