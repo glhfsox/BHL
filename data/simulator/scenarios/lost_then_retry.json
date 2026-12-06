@@ -1,0 +1,42 @@
+{
+  "name": "lost_then_retry",
+  "description": "Flight F-1 lost, then retry F-2 at at_min 10 delivered",
+  "seed": 7,
+  "fallback": "delivered",
+  "flights": [
+    {
+      "at_min": 0,
+      "flight": {
+        "flight_id": "F-1",
+        "request_id": "R-12",
+        "drone_id": "D-3",
+        "distance_km": 6.1,
+        "speed_kmh": 60,
+        "cargo": [{"sku": "tourniquet", "qty": 4}]
+      }
+    },
+    {
+      "at_min": 10,
+      "flight": {
+        "flight_id": "F-2",
+        "request_id": "R-12",
+        "drone_id": "D-4",
+        "distance_km": 6.1,
+        "speed_kmh": 60,
+        "cargo": [{"sku": "tourniquet", "qty": 4}]
+      }
+    }
+  ],
+  "outcomes": [
+    {
+      "match": {"flight_id": "F-1"},
+      "outcome": "lost",
+      "cause": "fiber_break",
+      "at_fraction": 0.7
+    }
+  ],
+  "expect": [
+    {"flight_id": "F-1", "outcome": "lost", "at_km": 4.27},
+    {"flight_id": "F-2", "outcome": "delivered", "at_km": 6.1}
+  ]
+}

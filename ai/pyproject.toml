@@ -1,0 +1,24 @@
+[project]
+name = "bhl-ai"
+version = "0.1.0"
+description = "Local agents: intake processor and dispatch agent"
+requires-python = ">=3.11"
+dependencies = [
+    "agent-client-protocol",
+    "ollama>=0.6.5",
+    "pydantic>=2.14.4",
+    "text2num>=3.1.0",
+]
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "../data/store", "../data/kb"]  # store and load_kb, imported as their contracts say

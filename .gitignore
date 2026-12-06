@@ -10,6 +10,9 @@ HANDOFF.md
 # environments and junk
 .venv/
 __pycache__/
+.pytest_cache/
+.ruff_cache/
+*.log
 node_modules/
 .DS_Store
 
@@ -20,3 +23,6 @@ node_modules/
 *.ckpt
 *.safetensors
 *.onnx
+
+# local SQLite store (BHL_DB_PATH default)
+/data/var/

@@ -1,0 +1,2389 @@
+[
+ {
+  "id": "m001",
+  "text": "base, Pine-1 calling, behind the old barn, three wounded, need three boxes of ammo",
+  "expected": {
+   "sender": "Pine-1",
+   "sender_quote": "base, Pine-1 calling",
+   "location": "behind the old barn",
+   "location_quote": "behind the old barn",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "old barn",
+   "offset_km": null,
+   "direction": null,
+   "casualties": 3,
+   "casualties_quote": "three wounded",
+   "items": [
+    {
+     "name": "ammo",
+     "quantity": 3,
+     "mode": "set",
+     "quote": "three boxes of ammo",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    "ammo_556_box"
+   ],
+   "noise": [
+    "lower"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m002",
+  "text": "Base, this is Willow-9 ... uh ... 3 km south-west of the water tower, six wounded ... uh ... request 2 boxes of ammo",
+  "expected": {
+   "sender": "Willow-9",
+   "sender_quote": "Base, this is Willow-9",
+   "location": "3 km south-west of the water tower",
+   "location_quote": "3 km south-west of the water tower",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "water tower",
+   "offset_km": 3.0,
+   "direction": "SW",
+   "casualties": 6,
+   "casualties_quote": "six wounded",
+   "items": [
+    {
+     "name": "ammo",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "2 boxes of ammo",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "noisy",
+   "split": "train",
+   "skus": [
+    "ammo_556_box"
+   ],
+   "noise": [],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m003",
+  "text": "Cedar-6 here, 2 km south-west of the tree line, 1 casualties [static] need 4 mags [static] twelve litres of water",
+  "expected": {
+   "sender": "Cedar-6",
+   "sender_quote": "Cedar-6 here",
+   "location": "2 km south-west of the tree line",
+   "location_quote": "2 km south-west of the tree line",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "tree line",
+   "offset_km": 2.0,
+   "direction": "SW",
+   "casualties": 1,
+   "casualties_quote": "1 casualties",
+   "items": [
+    {
+     "name": "mags",
+     "quantity": 4,
+     "mode": "set",
+     "quote": "4 mags",
+     "mode_quote": null
+    },
+    {
+     "name": "water",
+     "quantity": 12,
+     "mode": "set",
+     "quote": "twelve litres of water",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "noisy",
+   "split": "held_out",
+   "skus": [
+    "ammo_556_box",
+    "water_l"
+   ],
+   "noise": [
+    "lower"
+   ],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m004",
+  "text": "...we need 12 litres of drinking water [static] how copy, over",
+  "expected": {
+   "sender": null,
+   "sender_quote": null,
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "drinking water",
+     "quantity": 12,
+     "mode": "set",
+     "quote": "12 litres of drinking water",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "noisy",
+   "split": "held_out",
+   "skus": [
+    "water_l"
+   ],
+   "noise": [
+    "no_location",
+    "lost_sender"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m005",
+  "text": "Pine-1 to base [static] behind the old barn ... uh ... one injured [static] request 5 liters of water ... uh ... out",
+  "expected": {
+   "sender": "Pine-1",
+   "sender_quote": "Pine-1 to base",
+   "location": "behind the old barn",
+   "location_quote": "behind the old barn",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "old barn",
+   "offset_km": null,
+   "direction": null,
+   "casualties": 1,
+   "casualties_quote": "one injured",
+   "items": [
+    {
+     "name": "water",
+     "quantity": 5,
+     "mode": "set",
+     "quote": "5 liters of water",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "noisy",
+   "split": "train",
+   "skus": [
+    "water_l"
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m006",
+  "text": "This is Pine-1, behind the old barn, need 20 litres of drinking water, out",
+  "expected": {
+   "sender": "Pine-1",
+   "sender_quote": "This is Pine-1",
+   "location": "behind the old barn",
+   "location_quote": "behind the old barn",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "old barn",
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "drinking water",
+     "quantity": 20,
+     "mode": "set",
+     "quote": "20 litres of drinking water",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    "water_l"
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m007",
+  "text": "...1.5 km south-west of the old barn [static] one injured [static] need 2 pressure bandages, two litres of drinking water [static] over",
+  "expected": {
+   "sender": null,
+   "sender_quote": null,
+   "location": "1.5 km south-west of the old barn",
+   "location_quote": "1.5 km south-west of the old barn",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "old barn",
+   "offset_km": 1.5,
+   "direction": "SW",
+   "casualties": 1,
+   "casualties_quote": "one injured",
+   "items": [
+    {
+     "name": "pressure bandages",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "2 pressure bandages",
+     "mode_quote": null
+    },
+    {
+     "name": "drinking water",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "two litres of drinking water",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "noisy",
+   "split": "train",
+   "skus": [
+    "bandage",
+    "water_l"
+   ],
+   "noise": [
+    "lost_sender",
+    "lower"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m008",
+  "text": "Base, Cedar-6 calling, one wounded, we need four batteries and 2 batteries, behind the old barn, over",
+  "expected": {
+   "sender": "Cedar-6",
+   "sender_quote": "Base, Cedar-6 calling",
+   "location": "behind the old barn",
+   "location_quote": "behind the old barn",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "old barn",
+   "offset_km": null,
+   "direction": null,
+   "casualties": 1,
+   "casualties_quote": "one wounded",
+   "items": [
+    {
+     "name": "batteries",
+     "quantity": 4,
+     "mode": "set",
+     "quote": "four batteries",
+     "mode_quote": null
+    },
+    {
+     "name": "batteries",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "2 batteries",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    null,
+    null
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m009",
+  "text": "Elm-4 to base, grid 1.8 2.4, we need 3 magazines and 15 splints and 3 splints, out",
+  "expected": {
+   "sender": "Elm-4",
+   "sender_quote": "Elm-4 to base",
+   "location": "grid 1.8 2.4",
+   "location_quote": "grid 1.8 2.4",
+   "x_km": 1.8,
+   "y_km": 2.4,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "magazines",
+     "quantity": 3,
+     "mode": "set",
+     "quote": "3 magazines",
+     "mode_quote": null
+    },
+    {
+     "name": "splints",
+     "quantity": 15,
+     "mode": "set",
+     "quote": "15 splints",
+     "mode_quote": null
+    },
+    {
+     "name": "splints",
+     "quantity": 3,
+     "mode": "set",
+     "quote": "3 splints",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "held_out",
+   "skus": [
+    "ammo_556_box",
+    null,
+    null
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m010",
+  "text": "Base, Maple-5 calling, we need several pressure bandages, 25 mags, how copy, over",
+  "expected": {
+   "sender": "Maple-5",
+   "sender_quote": "Base, Maple-5 calling",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "pressure bandages",
+     "quantity": null,
+     "mode": "set",
+     "quote": "several pressure bandages",
+     "mode_quote": null
+    },
+    {
+     "name": "mags",
+     "quantity": 25,
+     "mode": "set",
+     "quote": "25 mags",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "incomplete",
+   "split": "train",
+   "skus": [
+    "bandage",
+    "ammo_556_box"
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m011",
+  "text": "Base, Elm-4 calling, 3 klicks east of the old barn, four injured, send a few batteries",
+  "expected": {
+   "sender": "Elm-4",
+   "sender_quote": "Base, Elm-4 calling",
+   "location": "3 klicks east of the old barn",
+   "location_quote": "3 klicks east of the old barn",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "old barn",
+   "offset_km": 3.0,
+   "direction": "E",
+   "casualties": 4,
+   "casualties_quote": "four injured",
+   "items": [
+    {
+     "name": "batteries",
+     "quantity": null,
+     "mode": "set",
+     "quote": "a few batteries",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "incomplete",
+   "split": "train",
+   "skus": [
+    null
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m012",
+  "text": "Oak-7 to base, 6 wounded, request four tourniquets, grid 3.5 7.0, over.",
+  "expected": {
+   "sender": "Oak-7",
+   "sender_quote": "Oak-7 to base",
+   "location": "grid 3.5 7.0",
+   "location_quote": "grid 3.5 7.0",
+   "x_km": 3.5,
+   "y_km": 7.0,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": 6,
+   "casualties_quote": "6 wounded",
+   "items": [
+    {
+     "name": "tourniquets",
+     "quantity": 4,
+     "mode": "set",
+     "quote": "four tourniquets",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    "tourniquet"
+   ],
+   "noise": [
+    "lower"
+   ],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m013",
+  "text": "...Alder-8 to base, request a mag",
+  "expected": {
+   "sender": "Alder-8",
+   "sender_quote": "Alder-8 to base",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "mag",
+     "quantity": 1,
+     "mode": "set",
+     "quote": "a mag",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "noisy",
+   "split": "train",
+   "skus": [
+    "ammo_556_box"
+   ],
+   "noise": [
+    "lost_location",
+    "lower"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m014",
+  "text": "base, this is Birch-2, one wounded, requesting 8 boxes of ammo and four batteries and 12 pressure bandages, at the water tower",
+  "expected": {
+   "sender": "Birch-2",
+   "sender_quote": "base, this is Birch-2",
+   "location": "at the water tower",
+   "location_quote": "at the water tower",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "water tower",
+   "offset_km": null,
+   "direction": null,
+   "casualties": 1,
+   "casualties_quote": "one wounded",
+   "items": [
+    {
+     "name": "ammo",
+     "quantity": 8,
+     "mode": "set",
+     "quote": "8 boxes of ammo",
+     "mode_quote": null
+    },
+    {
+     "name": "batteries",
+     "quantity": 4,
+     "mode": "set",
+     "quote": "four batteries",
+     "mode_quote": null
+    },
+    {
+     "name": "pressure bandages",
+     "quantity": 12,
+     "mode": "set",
+     "quote": "12 pressure bandages",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "held_out",
+   "skus": [
+    "ammo_556_box",
+    null,
+    "bandage"
+   ],
+   "noise": [
+    "lower"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m015",
+  "text": "base, this is Willow-9, need 12 bandages, out",
+  "expected": {
+   "sender": "Willow-9",
+   "sender_quote": "base, this is Willow-9",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "bandages",
+     "quantity": 12,
+     "mode": "set",
+     "quote": "12 bandages",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "incomplete",
+   "split": "train",
+   "skus": [
+    "bandage"
+   ],
+   "noise": [
+    "lower"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m016",
+  "text": "Base, Oak-7 calling, grid 1.8 2.4, four wounded, send five boxes of ammo, four pressure bandages",
+  "expected": {
+   "sender": "Oak-7",
+   "sender_quote": "Base, Oak-7 calling",
+   "location": "grid 1.8 2.4",
+   "location_quote": "grid 1.8 2.4",
+   "x_km": 1.8,
+   "y_km": 2.4,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": 4,
+   "casualties_quote": "four wounded",
+   "items": [
+    {
+     "name": "ammo",
+     "quantity": 5,
+     "mode": "set",
+     "quote": "five boxes of ammo",
+     "mode_quote": null
+    },
+    {
+     "name": "pressure bandages",
+     "quantity": 4,
+     "mode": "set",
+     "quote": "four pressure bandages",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    "ammo_556_box",
+    "bandage"
+   ],
+   "noise": [],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m017",
+  "text": "Base, this is Elm-4, one wounded, request 5 litres of fuel, behind the old barn",
+  "expected": {
+   "sender": "Elm-4",
+   "sender_quote": "Base, this is Elm-4",
+   "location": "behind the old barn",
+   "location_quote": "behind the old barn",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "old barn",
+   "offset_km": null,
+   "direction": null,
+   "casualties": 1,
+   "casualties_quote": "one wounded",
+   "items": [
+    {
+     "name": "fuel",
+     "quantity": 5,
+     "mode": "set",
+     "quote": "5 litres of fuel",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    null
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m018",
+  "text": "Base, Pine-1 calling, one casualties, we need 8 TQs, over",
+  "expected": {
+   "sender": "Pine-1",
+   "sender_quote": "Base, Pine-1 calling",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": 1,
+   "casualties_quote": "one casualties",
+   "items": [
+    {
+     "name": "TQs",
+     "quantity": 8,
+     "mode": "set",
+     "quote": "8 TQs",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "held_out",
+   "skus": [
+    "tourniquet"
+   ],
+   "noise": [
+    "no_location"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m019",
+  "text": "request a dressing, behind the old barn, over.",
+  "expected": {
+   "sender": null,
+   "sender_quote": null,
+   "location": "behind the old barn",
+   "location_quote": "behind the old barn",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "old barn",
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "dressing",
+     "quantity": 1,
+     "mode": "set",
+     "quote": "a dressing",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "noisy",
+   "split": "train",
+   "skus": [
+    "bandage"
+   ],
+   "noise": [
+    "lost_sender",
+    "lower"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m020",
+  "text": "...send 6 mgaazines [static] at the water tower ... uh ... out",
+  "expected": {
+   "sender": null,
+   "sender_quote": null,
+   "location": "at the water tower",
+   "location_quote": "at the water tower",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "water tower",
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "mgaazines",
+     "quantity": 6,
+     "mode": "set",
+     "quote": "6 mgaazines",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "noisy",
+   "split": "train",
+   "skus": [
+    "ammo_556_box"
+   ],
+   "noise": [
+    "lost_sender",
+    "typo",
+    "lower"
+   ],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m021",
+  "text": "Willow-9 to base, four injured, request four bandages and four boxes of ammo, by the treeline, over",
+  "expected": {
+   "sender": "Willow-9",
+   "sender_quote": "Willow-9 to base",
+   "location": "by the treeline",
+   "location_quote": "by the treeline",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "treeline",
+   "offset_km": null,
+   "direction": null,
+   "casualties": 4,
+   "casualties_quote": "four injured",
+   "items": [
+    {
+     "name": "bandages",
+     "quantity": 4,
+     "mode": "set",
+     "quote": "four bandages",
+     "mode_quote": null
+    },
+    {
+     "name": "ammo",
+     "quantity": 4,
+     "mode": "set",
+     "quote": "four boxes of ammo",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "held_out",
+   "skus": [
+    "bandage",
+    "ammo_556_box"
+   ],
+   "noise": [],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m022",
+  "text": "...base, this is Birch-2 [static] at the crossroads, request eight liters of water .. four tourniquets",
+  "expected": {
+   "sender": "Birch-2",
+   "sender_quote": "base, this is Birch-2",
+   "location": "at the crossroads",
+   "location_quote": "at the crossroads",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "crossroads",
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "water",
+     "quantity": 8,
+     "mode": "set",
+     "quote": "eight liters of water",
+     "mode_quote": null
+    },
+    {
+     "name": "tourniquets",
+     "quantity": 4,
+     "mode": "set",
+     "quote": "four tourniquets",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "noisy",
+   "split": "train",
+   "skus": [
+    "water_l",
+    "tourniquet"
+   ],
+   "noise": [
+    "lower"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m023",
+  "text": "This is Willow-9 again, correction, make that 15 boxes of ammo, over",
+  "expected": {
+   "sender": "Willow-9",
+   "sender_quote": "This is Willow-9 again",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "ammo",
+     "quantity": 15,
+     "mode": "set",
+     "quote": "15 boxes of ammo",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "repeat",
+   "split": "train",
+   "skus": [
+    "ammo_556_box"
+   ],
+   "noise": [
+    "repeat:correct"
+   ],
+   "status": null
+  }
+ },
+ {
+  "id": "m024",
+  "text": "Pine-1 here, at the tree line, two casualties, need 6 magazines, how copy, over",
+  "expected": {
+   "sender": "Pine-1",
+   "sender_quote": "Pine-1 here",
+   "location": "at the tree line",
+   "location_quote": "at the tree line",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "tree line",
+   "offset_km": null,
+   "direction": null,
+   "casualties": 2,
+   "casualties_quote": "two casualties",
+   "items": [
+    {
+     "name": "magazines",
+     "quantity": 6,
+     "mode": "set",
+     "quote": "6 magazines",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    "ammo_556_box"
+   ],
+   "noise": [],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m025",
+  "text": "This is Ash-3, 1.5 kilometres south of the tower, four injured, send some splints",
+  "expected": {
+   "sender": "Ash-3",
+   "sender_quote": "This is Ash-3",
+   "location": "1.5 kilometres south of the tower",
+   "location_quote": "1.5 kilometres south of the tower",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "tower",
+   "offset_km": 1.5,
+   "direction": "S",
+   "casualties": 4,
+   "casualties_quote": "four injured",
+   "items": [
+    {
+     "name": "splints",
+     "quantity": null,
+     "mode": "set",
+     "quote": "some splints",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "incomplete",
+   "split": "held_out",
+   "skus": [
+    null
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m026",
+  "text": "This is Oak-7 ... uh ... send 2 splints .. three boxes of ammo",
+  "expected": {
+   "sender": "Oak-7",
+   "sender_quote": "This is Oak-7",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "splints",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "2 splints",
+     "mode_quote": null
+    },
+    {
+     "name": "ammo",
+     "quantity": 3,
+     "mode": "set",
+     "quote": "three boxes of ammo",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "noisy",
+   "split": "held_out",
+   "skus": [
+    null,
+    "ammo_556_box"
+   ],
+   "noise": [
+    "no_location",
+    "lost_casualties"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m027",
+  "text": "Birch-2 again, also need six more batteries, out",
+  "expected": {
+   "sender": "Birch-2",
+   "sender_quote": "Birch-2 again",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "batteries",
+     "quantity": 6,
+     "mode": "add",
+     "quote": "six more batteries",
+     "mode_quote": "also need six more"
+    }
+   ]
+  },
+  "meta": {
+   "kind": "repeat",
+   "split": "held_out",
+   "skus": [
+    null
+   ],
+   "noise": [
+    "repeat:add",
+    "lower"
+   ],
+   "status": null
+  }
+ },
+ {
+  "id": "m028",
+  "text": "Base, Elm-4 calling, 1 wounded, send more liters of water and twelve pressure bandages, grid 3.5 7.0",
+  "expected": {
+   "sender": "Elm-4",
+   "sender_quote": "Base, Elm-4 calling",
+   "location": "grid 3.5 7.0",
+   "location_quote": "grid 3.5 7.0",
+   "x_km": 3.5,
+   "y_km": 7.0,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": 1,
+   "casualties_quote": "1 wounded",
+   "items": [
+    {
+     "name": "water",
+     "quantity": null,
+     "mode": "set",
+     "quote": "more liters of water",
+     "mode_quote": null
+    },
+    {
+     "name": "pressure bandages",
+     "quantity": 12,
+     "mode": "set",
+     "quote": "twelve pressure bandages",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "incomplete",
+   "split": "held_out",
+   "skus": [
+    "water_l",
+    "bandage"
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m029",
+  "text": "This is Rowan-2 again, also need 10 more dressings, over.",
+  "expected": {
+   "sender": "Rowan-2",
+   "sender_quote": "This is Rowan-2 again",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "dressings",
+     "quantity": 10,
+     "mode": "add",
+     "quote": "10 more dressings",
+     "mode_quote": "also need 10 more"
+    }
+   ]
+  },
+  "meta": {
+   "kind": "repeat",
+   "split": "train",
+   "skus": [
+    "bandage"
+   ],
+   "noise": [
+    "repeat:add"
+   ],
+   "status": null
+  }
+ },
+ {
+  "id": "m030",
+  "text": "Base, Maple-5 calling, send six boxes of ammo, how copy, over",
+  "expected": {
+   "sender": "Maple-5",
+   "sender_quote": "Base, Maple-5 calling",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "ammo",
+     "quantity": 6,
+     "mode": "set",
+     "quote": "six boxes of ammo",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    "ammo_556_box"
+   ],
+   "noise": [
+    "no_location"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m031",
+  "text": "...this is Alder-8 [static] two injured ... uh ... we need ten liters of water ... uh ... 4 km north-east of the tree line",
+  "expected": {
+   "sender": "Alder-8",
+   "sender_quote": "this is Alder-8",
+   "location": "4 km north-east of the tree line",
+   "location_quote": "4 km north-east of the tree line",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "tree line",
+   "offset_km": 4.0,
+   "direction": "NE",
+   "casualties": 2,
+   "casualties_quote": "two injured",
+   "items": [
+    {
+     "name": "water",
+     "quantity": 10,
+     "mode": "set",
+     "quote": "ten liters of water",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "noisy",
+   "split": "held_out",
+   "skus": [
+    "water_l"
+   ],
+   "noise": [
+    "lower"
+   ],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m032",
+  "text": "This is Oak-7, grid 4.2 6.1, two wounded, requesting twenty-five pressure bandages, five litres of fuel, over",
+  "expected": {
+   "sender": "Oak-7",
+   "sender_quote": "This is Oak-7",
+   "location": "grid 4.2 6.1",
+   "location_quote": "grid 4.2 6.1",
+   "x_km": 4.2,
+   "y_km": 6.1,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": 2,
+   "casualties_quote": "two wounded",
+   "items": [
+    {
+     "name": "pressure bandages",
+     "quantity": 25,
+     "mode": "set",
+     "quote": "twenty-five pressure bandages",
+     "mode_quote": null
+    },
+    {
+     "name": "fuel",
+     "quantity": 5,
+     "mode": "set",
+     "quote": "five litres of fuel",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    "bandage",
+    null
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m033",
+  "text": "Oak-7 here again, our position is near the tree line, over.",
+  "expected": {
+   "sender": "Oak-7",
+   "sender_quote": "Oak-7 here again",
+   "location": "near the tree line",
+   "location_quote": "near the tree line",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "tree line",
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": []
+  },
+  "meta": {
+   "kind": "repeat",
+   "split": "train",
+   "skus": [],
+   "noise": [
+    "repeat:place",
+    "lower"
+   ],
+   "status": null
+  }
+ },
+ {
+  "id": "m034",
+  "text": "Willow-9 to base, request two splints, 6 bandages, how copy, over",
+  "expected": {
+   "sender": "Willow-9",
+   "sender_quote": "Willow-9 to base",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "splints",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "two splints",
+     "mode_quote": null
+    },
+    {
+     "name": "bandages",
+     "quantity": 6,
+     "mode": "set",
+     "quote": "6 bandages",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    null,
+    "bandage"
+   ],
+   "noise": [
+    "no_location"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m035",
+  "text": "this is Pine-1, at the water tower, we need ten bandages and 5 magazines and two tqs",
+  "expected": {
+   "sender": "Pine-1",
+   "sender_quote": "this is Pine-1",
+   "location": "at the water tower",
+   "location_quote": "at the water tower",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "water tower",
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "bandages",
+     "quantity": 10,
+     "mode": "set",
+     "quote": "ten bandages",
+     "mode_quote": null
+    },
+    {
+     "name": "magazines",
+     "quantity": 5,
+     "mode": "set",
+     "quote": "5 magazines",
+     "mode_quote": null
+    },
+    {
+     "name": "tqs",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "two tqs",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    "bandage",
+    "ammo_556_box",
+    "tourniquet"
+   ],
+   "noise": [
+    "lower"
+   ],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m036",
+  "text": "Base, Elm-4 calling, behind the old barn, 1 wounded, we need several litres of drinking water, four TQs and five batteries, over",
+  "expected": {
+   "sender": "Elm-4",
+   "sender_quote": "Base, Elm-4 calling",
+   "location": "behind the old barn",
+   "location_quote": "behind the old barn",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "old barn",
+   "offset_km": null,
+   "direction": null,
+   "casualties": 1,
+   "casualties_quote": "1 wounded",
+   "items": [
+    {
+     "name": "drinking water",
+     "quantity": null,
+     "mode": "set",
+     "quote": "several litres of drinking water",
+     "mode_quote": null
+    },
+    {
+     "name": "TQs",
+     "quantity": 4,
+     "mode": "set",
+     "quote": "four TQs",
+     "mode_quote": null
+    },
+    {
+     "name": "batteries",
+     "quantity": 5,
+     "mode": "set",
+     "quote": "five batteries",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "incomplete",
+   "split": "train",
+   "skus": [
+    "water_l",
+    "tourniquet",
+    null
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m037",
+  "text": "Base, this is Ash-3, one wounded, need 2 mags, three tourniquets and a battery, at the tree line, over.",
+  "expected": {
+   "sender": "Ash-3",
+   "sender_quote": "Base, this is Ash-3",
+   "location": "at the tree line",
+   "location_quote": "at the tree line",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "tree line",
+   "offset_km": null,
+   "direction": null,
+   "casualties": 1,
+   "casualties_quote": "one wounded",
+   "items": [
+    {
+     "name": "mags",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "2 mags",
+     "mode_quote": null
+    },
+    {
+     "name": "tourniquets",
+     "quantity": 3,
+     "mode": "set",
+     "quote": "three tourniquets",
+     "mode_quote": null
+    },
+    {
+     "name": "battery",
+     "quantity": 1,
+     "mode": "set",
+     "quote": "a battery",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    "ammo_556_box",
+    "tourniquet",
+    null
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m038",
+  "text": "Elm-4 again, also need four more TQs",
+  "expected": {
+   "sender": "Elm-4",
+   "sender_quote": "Elm-4 again",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "TQs",
+     "quantity": 4,
+     "mode": "add",
+     "quote": "four more TQs",
+     "mode_quote": "also need four more"
+    }
+   ]
+  },
+  "meta": {
+   "kind": "repeat",
+   "split": "train",
+   "skus": [
+    "tourniquet"
+   ],
+   "noise": [
+    "repeat:add"
+   ],
+   "status": null
+  }
+ },
+ {
+  "id": "m039",
+  "text": "...Base, Elm-4 calling ... we need fifteen litres of fuel ... uh ... twelve tournniquets ... grid 4.2 6.1 ... uh ... how copy, over",
+  "expected": {
+   "sender": "Elm-4",
+   "sender_quote": "Base, Elm-4 calling",
+   "location": "grid 4.2 6.1",
+   "location_quote": "grid 4.2 6.1",
+   "x_km": 4.2,
+   "y_km": 6.1,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "fuel",
+     "quantity": 15,
+     "mode": "set",
+     "quote": "fifteen litres of fuel",
+     "mode_quote": null
+    },
+    {
+     "name": "tournniquets",
+     "quantity": 12,
+     "mode": "set",
+     "quote": "twelve tournniquets",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "noisy",
+   "split": "train",
+   "skus": [
+    null,
+    "tourniquet"
+   ],
+   "noise": [
+    "typo"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m040",
+  "text": "Alder-8 again, we moved, now by the tower, out",
+  "expected": {
+   "sender": "Alder-8",
+   "sender_quote": "Alder-8 again",
+   "location": "by the tower",
+   "location_quote": "by the tower",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "tower",
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": []
+  },
+  "meta": {
+   "kind": "repeat",
+   "split": "train",
+   "skus": [],
+   "noise": [
+    "repeat:place"
+   ],
+   "status": null
+  }
+ },
+ {
+  "id": "m041",
+  "text": "Maple-5 here, 6 casualties, need several TQs and 6 batteries, grid 1.8 2.4, over.",
+  "expected": {
+   "sender": "Maple-5",
+   "sender_quote": "Maple-5 here",
+   "location": "grid 1.8 2.4",
+   "location_quote": "grid 1.8 2.4",
+   "x_km": 1.8,
+   "y_km": 2.4,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": 6,
+   "casualties_quote": "6 casualties",
+   "items": [
+    {
+     "name": "TQs",
+     "quantity": null,
+     "mode": "set",
+     "quote": "several TQs",
+     "mode_quote": null
+    },
+    {
+     "name": "batteries",
+     "quantity": 6,
+     "mode": "set",
+     "quote": "6 batteries",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "incomplete",
+   "split": "train",
+   "skus": [
+    "tourniquet",
+    null
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m042",
+  "text": "Base, Maple-5 calling, requesting six TQs, two splints, over",
+  "expected": {
+   "sender": "Maple-5",
+   "sender_quote": "Base, Maple-5 calling",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "TQs",
+     "quantity": 6,
+     "mode": "set",
+     "quote": "six TQs",
+     "mode_quote": null
+    },
+    {
+     "name": "splints",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "two splints",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    "tourniquet",
+    null
+   ],
+   "noise": [
+    "no_location"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m043",
+  "text": "Elm-4 again, we are 2 klicks east of the tree line, over.",
+  "expected": {
+   "sender": "Elm-4",
+   "sender_quote": "Elm-4 again",
+   "location": "2 klicks east of the tree line",
+   "location_quote": "2 klicks east of the tree line",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "tree line",
+   "offset_km": 2.0,
+   "direction": "E",
+   "casualties": null,
+   "casualties_quote": null,
+   "items": []
+  },
+  "meta": {
+   "kind": "repeat",
+   "split": "train",
+   "skus": [],
+   "noise": [
+    "repeat:place"
+   ],
+   "status": null
+  }
+ },
+ {
+  "id": "m044",
+  "text": "Ash-3 here, at the water tower, 2 injured, request a few pressure bandages, three mags, how copy, over",
+  "expected": {
+   "sender": "Ash-3",
+   "sender_quote": "Ash-3 here",
+   "location": "at the water tower",
+   "location_quote": "at the water tower",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "water tower",
+   "offset_km": null,
+   "direction": null,
+   "casualties": 2,
+   "casualties_quote": "2 injured",
+   "items": [
+    {
+     "name": "pressure bandages",
+     "quantity": null,
+     "mode": "set",
+     "quote": "a few pressure bandages",
+     "mode_quote": null
+    },
+    {
+     "name": "mags",
+     "quantity": 3,
+     "mode": "set",
+     "quote": "three mags",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "incomplete",
+   "split": "train",
+   "skus": [
+    "bandage",
+    "ammo_556_box"
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m045",
+  "text": "Rowan-2 again, correction, we need two pressure bandages",
+  "expected": {
+   "sender": "Rowan-2",
+   "sender_quote": "Rowan-2 again",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "pressure bandages",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "two pressure bandages",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "repeat",
+   "split": "train",
+   "skus": [
+    "bandage"
+   ],
+   "noise": [
+    "repeat:correct"
+   ],
+   "status": null
+  }
+ },
+ {
+  "id": "m046",
+  "text": "Oak-7 here again, also need 4 more mags, how copy, over",
+  "expected": {
+   "sender": "Oak-7",
+   "sender_quote": "Oak-7 here again",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "mags",
+     "quantity": 4,
+     "mode": "add",
+     "quote": "4 more mags",
+     "mode_quote": "also need 4 more"
+    }
+   ]
+  },
+  "meta": {
+   "kind": "repeat",
+   "split": "train",
+   "skus": [
+    "ammo_556_box"
+   ],
+   "noise": [
+    "repeat:add"
+   ],
+   "status": null
+  }
+ },
+ {
+  "id": "m047",
+  "text": "Maple-5 here, two wounded, request 2 litres of fuel, by the tower, over",
+  "expected": {
+   "sender": "Maple-5",
+   "sender_quote": "Maple-5 here",
+   "location": "by the tower",
+   "location_quote": "by the tower",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "tower",
+   "offset_km": null,
+   "direction": null,
+   "casualties": 2,
+   "casualties_quote": "two wounded",
+   "items": [
+    {
+     "name": "fuel",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "2 litres of fuel",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "held_out",
+   "skus": [
+    null
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m048",
+  "text": "Willow-9 to base, need two magazines, grid 3.5 7.0, over",
+  "expected": {
+   "sender": "Willow-9",
+   "sender_quote": "Willow-9 to base",
+   "location": "grid 3.5 7.0",
+   "location_quote": "grid 3.5 7.0",
+   "x_km": 3.5,
+   "y_km": 7.0,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "magazines",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "two magazines",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "held_out",
+   "skus": [
+    "ammo_556_box"
+   ],
+   "noise": [],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m049",
+  "text": "this is Maple-5, request 5 tourniquets and 2 liters of water, by the treeline, over.",
+  "expected": {
+   "sender": "Maple-5",
+   "sender_quote": "this is Maple-5",
+   "location": "by the treeline",
+   "location_quote": "by the treeline",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "treeline",
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "tourniquets",
+     "quantity": 5,
+     "mode": "set",
+     "quote": "5 tourniquets",
+     "mode_quote": null
+    },
+    {
+     "name": "water",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "2 liters of water",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "held_out",
+   "skus": [
+    "tourniquet",
+    "water_l"
+   ],
+   "noise": [
+    "lower"
+   ],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m050",
+  "text": "This is Pine-1, grid 3.5 7.0, 3 wounded, need a few dressings, 2 litres of fuel, over",
+  "expected": {
+   "sender": "Pine-1",
+   "sender_quote": "This is Pine-1",
+   "location": "grid 3.5 7.0",
+   "location_quote": "grid 3.5 7.0",
+   "x_km": 3.5,
+   "y_km": 7.0,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": 3,
+   "casualties_quote": "3 wounded",
+   "items": [
+    {
+     "name": "dressings",
+     "quantity": null,
+     "mode": "set",
+     "quote": "a few dressings",
+     "mode_quote": null
+    },
+    {
+     "name": "fuel",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "2 litres of fuel",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "incomplete",
+   "split": "held_out",
+   "skus": [
+    "bandage",
+    null
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m051",
+  "text": "Base, this is Elm-4, grid 4.2 6.1, request four liters of water and 12 pressure bandages, over",
+  "expected": {
+   "sender": "Elm-4",
+   "sender_quote": "Base, this is Elm-4",
+   "location": "grid 4.2 6.1",
+   "location_quote": "grid 4.2 6.1",
+   "x_km": 4.2,
+   "y_km": 6.1,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "water",
+     "quantity": 4,
+     "mode": "set",
+     "quote": "four liters of water",
+     "mode_quote": null
+    },
+    {
+     "name": "pressure bandages",
+     "quantity": 12,
+     "mode": "set",
+     "quote": "12 pressure bandages",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    "water_l",
+    "bandage"
+   ],
+   "noise": [],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m052",
+  "text": "Base, Willow-9 calling, two wounded, requesting six litres of drinking water ... 8 splints ... over",
+  "expected": {
+   "sender": "Willow-9",
+   "sender_quote": "Base, Willow-9 calling",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": 2,
+   "casualties_quote": "two wounded",
+   "items": [
+    {
+     "name": "drinking water",
+     "quantity": 6,
+     "mode": "set",
+     "quote": "six litres of drinking water",
+     "mode_quote": null
+    },
+    {
+     "name": "splints",
+     "quantity": 8,
+     "mode": "set",
+     "quote": "8 splints",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "noisy",
+   "split": "train",
+   "skus": [
+    "water_l",
+    null
+   ],
+   "noise": [
+    "lost_location"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m053",
+  "text": "Maple-5 to base, grid 1.8 2.4, three injured, request twenty tourniquets, out",
+  "expected": {
+   "sender": "Maple-5",
+   "sender_quote": "Maple-5 to base",
+   "location": "grid 1.8 2.4",
+   "location_quote": "grid 1.8 2.4",
+   "x_km": 1.8,
+   "y_km": 2.4,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": 3,
+   "casualties_quote": "three injured",
+   "items": [
+    {
+     "name": "tourniquets",
+     "quantity": 20,
+     "mode": "set",
+     "quote": "twenty tourniquets",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    "tourniquet"
+   ],
+   "noise": [],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m054",
+  "text": "near the tree line [static] we need six litres of fuel ... uh ... twenty-five boxes of ammo .. over.",
+  "expected": {
+   "sender": null,
+   "sender_quote": null,
+   "location": "near the tree line",
+   "location_quote": "near the tree line",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "tree line",
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "fuel",
+     "quantity": 6,
+     "mode": "set",
+     "quote": "six litres of fuel",
+     "mode_quote": null
+    },
+    {
+     "name": "ammo",
+     "quantity": 25,
+     "mode": "set",
+     "quote": "twenty-five boxes of ammo",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "noisy",
+   "split": "train",
+   "skus": [
+    null,
+    "ammo_556_box"
+   ],
+   "noise": [
+    "lost_sender",
+    "lower"
+   ],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m055",
+  "text": "Base, this is Alder-8, send 6 boxes of ammo, 4 TQs, grid 4.2 6.1, out",
+  "expected": {
+   "sender": "Alder-8",
+   "sender_quote": "Base, this is Alder-8",
+   "location": "grid 4.2 6.1",
+   "location_quote": "grid 4.2 6.1",
+   "x_km": 4.2,
+   "y_km": 6.1,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "ammo",
+     "quantity": 6,
+     "mode": "set",
+     "quote": "6 boxes of ammo",
+     "mode_quote": null
+    },
+    {
+     "name": "TQs",
+     "quantity": 4,
+     "mode": "set",
+     "quote": "4 TQs",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "held_out",
+   "skus": [
+    "ammo_556_box",
+    "tourniquet"
+   ],
+   "noise": [],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m056",
+  "text": "This is Cedar-6, by the tower, need more dressings",
+  "expected": {
+   "sender": "Cedar-6",
+   "sender_quote": "This is Cedar-6",
+   "location": "by the tower",
+   "location_quote": "by the tower",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "tower",
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "dressings",
+     "quantity": null,
+     "mode": "set",
+     "quote": "more dressings",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "incomplete",
+   "split": "train",
+   "skus": [
+    "bandage"
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ },
+ {
+  "id": "m057",
+  "text": "this is Oak-7 again, also need a more magazine, over",
+  "expected": {
+   "sender": "Oak-7",
+   "sender_quote": "this is Oak-7 again",
+   "location": null,
+   "location_quote": null,
+   "x_km": null,
+   "y_km": null,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": [
+    {
+     "name": "magazine",
+     "quantity": 1,
+     "mode": "add",
+     "quote": "a more magazine",
+     "mode_quote": "also need a more"
+    }
+   ]
+  },
+  "meta": {
+   "kind": "repeat",
+   "split": "held_out",
+   "skus": [
+    "ammo_556_box"
+   ],
+   "noise": [
+    "repeat:add",
+    "lower"
+   ],
+   "status": null
+  }
+ },
+ {
+  "id": "m058",
+  "text": "Maple-5 to base, grid 1.8 2.4, two casualties, we need twenty mags, over",
+  "expected": {
+   "sender": "Maple-5",
+   "sender_quote": "Maple-5 to base",
+   "location": "grid 1.8 2.4",
+   "location_quote": "grid 1.8 2.4",
+   "x_km": 1.8,
+   "y_km": 2.4,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": 2,
+   "casualties_quote": "two casualties",
+   "items": [
+    {
+     "name": "mags",
+     "quantity": 20,
+     "mode": "set",
+     "quote": "twenty mags",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    "ammo_556_box"
+   ],
+   "noise": [
+    "lower"
+   ],
+   "status": "open"
+  }
+ },
+ {
+  "id": "m059",
+  "text": "Maple-5 here again, we moved, now grid 1.8 2.4",
+  "expected": {
+   "sender": "Maple-5",
+   "sender_quote": "Maple-5 here again",
+   "location": "grid 1.8 2.4",
+   "location_quote": "grid 1.8 2.4",
+   "x_km": 1.8,
+   "y_km": 2.4,
+   "landmark": null,
+   "offset_km": null,
+   "direction": null,
+   "casualties": null,
+   "casualties_quote": null,
+   "items": []
+  },
+  "meta": {
+   "kind": "repeat",
+   "split": "held_out",
+   "skus": [],
+   "noise": [
+    "repeat:place"
+   ],
+   "status": null
+  }
+ },
+ {
+  "id": "m060",
+  "text": "Base, this is Birch-2, at the water tower, two wounded, need two splints",
+  "expected": {
+   "sender": "Birch-2",
+   "sender_quote": "Base, this is Birch-2",
+   "location": "at the water tower",
+   "location_quote": "at the water tower",
+   "x_km": null,
+   "y_km": null,
+   "landmark": "water tower",
+   "offset_km": null,
+   "direction": null,
+   "casualties": 2,
+   "casualties_quote": "two wounded",
+   "items": [
+    {
+     "name": "splints",
+     "quantity": 2,
+     "mode": "set",
+     "quote": "two splints",
+     "mode_quote": null
+    }
+   ]
+  },
+  "meta": {
+   "kind": "clear",
+   "split": "train",
+   "skus": [
+    null
+   ],
+   "noise": [],
+   "status": "needs_clarification"
+  }
+ }
+]
