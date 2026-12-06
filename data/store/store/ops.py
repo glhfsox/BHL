@@ -24,7 +24,7 @@ REQUEST_FIELDS = ("status", "sender", "sender_quote", "x_km", "y_km", "location_
                   "casualties", "casualties_quote", "clarification", "split_from")
 
 
-def save_request(conn, request, inbox_id=None, *, source=None):
+def save_request(conn, request, inbox_id=None, *, source=None, extra=None):
     """Create a request or update it (a repeat from the same sender, I3).
 
     `request`: {"id", "status", "items": [{"sku", "requested", "quote"}],
@@ -32,7 +32,8 @@ def save_request(conn, request, inbox_id=None, *, source=None):
     On update only the keys present are changed; "items" or "unclear_items",
     when present, replaces that whole list. When `inbox_id` is given, that inbox row is
     linked and marked done in the same transaction (#35). The event carries the
-    request as saved, so /why can show the version a proposal used.
+    request as saved, so /why can show the version a proposal used. `extra` keys
+    (the operator's `via`, `changed`, `before`, ...) are added to that payload.
     Returns "created" or "updated"."""
     rid = request["id"]
     for i in request.get("items", []):
@@ -69,6 +70,7 @@ def save_request(conn, request, inbox_id=None, *, source=None):
         payload = {"inbox_id": inbox_id, "request": _saved_request(conn, rid)}
         if source is not None:
             payload["source"] = source
+        payload.update(extra or {})
         append_event(conn, f"request_{kind}", request_id=rid, payload=payload)
     return kind
 
@@ -239,7 +241,10 @@ def open_proposals(conn):
                         "ORDER BY e.id").fetchall()
 
 
-def decide(conn, proposal_id, decision, reason_text="", via="ide"):
+CHANGE_KEYS = ("drone_id", "spool_type_id", "items")
+
+
+def decide(conn, proposal_id, decision, reason_text="", via="ide", changes=None):
     """The operator's decision on an open proposal: the one place a decision is
     written, whichever side made it (`via`: "ide" or "ui").
 
@@ -251,9 +256,25 @@ def decide(conn, proposal_id, decision, reason_text="", via="ide"):
     `proposal_refused` is written and the refusal raised. A rejection writes
     `proposal_rejected`, then holds the request or takes the drone out; it
     returns {} or {"unchanged": why} when that follow-up was refused (the
-    rejection stands)."""
+    rejection stands).
+
+    `changes` (#85, approve only) = {drone_id?, spool_type_id?, items?}: the operator's
+    edit, which replaces those values of the proposal. The flight is then checked by
+    `approve_flight` as always; `proposal_approved` gets `edited` and, when edited,
+    `original`. None, {} or values equal to the proposal's mean no edit."""
     if decision != "approve" and decision not in REJECTIONS:
         raise Refused("bad_decision", repr(decision))
+    if changes is not None and not isinstance(changes, dict):
+        raise Refused("bad_decision", "changes must be an object")
+    if changes:
+        if decision != "approve":
+            raise Refused("bad_decision", "changes only with approve")
+        unknown = sorted(set(changes) - set(CHANGE_KEYS))
+        if unknown:
+            raise Refused("bad_decision", f"unknown changes: {', '.join(map(str, unknown))}")
+        if any(k in changes and not (isinstance(changes[k], str) and changes[k].strip())
+               for k in ("drone_id", "spool_type_id")) or ("items" in changes and not isinstance(changes["items"], dict)):
+            raise Refused("bad_decision", "drone_id and spool_type_id are text, items is {sku: quantity}")
     if not isinstance(reason_text, str) or (decision == "other" and not reason_text.strip()):
         raise Refused("bad_decision", "other needs reason_text")
     if type(proposal_id) is not int:  # from a UI's JSON: anything else would fail inside SQLite
@@ -269,7 +290,11 @@ def decide(conn, proposal_id, decision, reason_text="", via="ide"):
             raise Refused("already_decided", f"{closed['type']}{f' via {side}' if side else ''} at {closed['at']}")
         made = {k: v for k, v in json.loads(row["payload"]).items() if k != "card"}
         proposal = made["proposal"]
-        rid, flies = proposal["request_id"], (proposal["drone_id"], proposal["spool_type_id"], proposal["items"])
+        rid = proposal["request_id"]
+        original = {k: proposal[k] for k in CHANGE_KEYS}
+        flown = {**original, **(changes or {})}
+        flies = (flown["drone_id"], flown["spool_type_id"], flown["items"])
+        edited = flown != original
         if decision != "approve":
             append_event(conn, "proposal_rejected", request_id=rid,
                          payload={"round_id": made["round_id"], "attempt": made["attempt"], "proposal": proposal,
@@ -282,7 +307,9 @@ def decide(conn, proposal_id, decision, reason_text="", via="ide"):
             except Refused as refusal:  # both refuse before they write anything
                 return {"unchanged": str(refusal)}
             return {}
-        facts = {**{k: v for k, v in made.items() if k != "proposal"}, "via": via}
+        facts = {**{k: v for k, v in made.items() if k != "proposal"}, "via": via, "edited": edited}
+        if edited:
+            facts["original"] = original
         conn.execute("SAVEPOINT approval")
         try:
             # the state the card showed: answered meanwhile means a refusal, not a different flight
@@ -293,7 +320,8 @@ def decide(conn, proposal_id, decision, reason_text="", via="ide"):
         except Refused as refusal:
             conn.execute("ROLLBACK TO approval")  # undoes a split too; the refusal is committed: it closes the proposal
             append_event(conn, "proposal_refused", request_id=rid,
-                         payload={**made, "via": via, "refusal": refusal.reason, "detail": refusal.detail})
+                         payload={**made, "via": via, "refusal": refusal.reason, "detail": refusal.detail,
+                                  **({"changes": changes} if edited else {})})
             refused = refusal
     raise refused
 

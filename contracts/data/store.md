@@ -33,7 +33,7 @@ fid = store.approve_flight(db, "R-12", "D-3", "spool-10km", {"tourniquet": 4})
 | `set_drone_status(db, drone_id, status, reason)` | agent | `ready` ↔ `maintenance` | `drone_ready` / `drone_unavailable` | `bad_status`, `unknown_drone`, `drone_lost`, `drone_busy` (in flight), `no_change` |
 | `approve_flight(db, request_id, drone_id, spool_type_id, cargo, payload=None)` → `flight_id` | agent | D3: request open or in progress, not held, has a location; each `sku` ≤ planned need and ≤ stock on hand; drone `ready`; spool on hand. Writes the flight, its cargo, sets the drone `in_flight`. `cargo` = `{sku: qty}`, qty a positive int; `payload` (e.g. `round_id`, `attempt`) is copied into the event | `proposal_approved` | `empty_cargo`, `bad_quantity`, `unknown_request`, `request_not_open`, `request_held`, `no_location`, `over_need`, `no_stock`, `unknown_drone`, `drone_not_ready`, `no_spool` |
 | `split_and_approve(db, request_id, drone_id, spool_type_id, cargo, payload=None)` → `{flight_id, new_request_id}` | agent | #40: sends the clear part of a `needs_clarification` request that has a location, at least one item with a quantity and at least one unclear item. The unclear items, `clarification`, sender, location, casualties and `received_at` go to a new `needs_clarification` request `<id>.<n>` (R-12.1) with `split_from` = the original and the same inbox links; the original becomes `open` and the flight is approved with all `approve_flight` checks. One transaction: any refusal undoes the split | `request_created` (new id), `request_split` (`{new_request_id, moved_skus}`), `proposal_approved` | `unknown_request`, `not_needs_clarification`, `request_held`, `no_location`, `no_clear_items`, `nothing_unclear`, then any `approve_flight` refusal |
-| `decide(db, proposal_id, decision, reason_text="", via="ide")` → `{flight_id}` (plus `new_request_id` for a split) on approve; `{}` or `{unchanged: why}` on a rejection | agent (IDE chat), a UI through `python -m store decide` | #71: the operator's decision on an open proposal, the one place it is written. `proposal_id` is the `id` of a `proposal_made` event; the request, drone, spool, cargo and numbers are read from that event. `decision`: `approve` → `approve_flight`, or `split_and_approve` when the card showed `needs_clarification`; `skip` · `drone_unavailable` · `hold` · `other` (`reason_text` required) → the rejection, then `hold_request` / `set_drone_status(…, "maintenance")`; when that follow-up is refused the rejection stands and `unchanged` says why. `via` (`ide` or `ui`) goes into the event | `proposal_approved`; `proposal_rejected` (then `request_held` / `drone_unavailable`); `proposal_refused` when the flight is refused (the refusal is then raised) | `bad_decision`, `unknown_proposal`, `already_decided` (detail: the closing event, its side and time); every `approve_flight` / `split_and_approve` refusal |
+| `decide(db, proposal_id, decision, reason_text="", via="ide", changes=None)` → `{flight_id}` (plus `new_request_id` for a split) on approve; `{}` or `{unchanged: why}` on a rejection | agent (IDE chat), a UI through `python -m store decide` | #71: the operator's decision on an open proposal, the one place it is written. `proposal_id` is the `id` of a `proposal_made` event; the request, drone, spool, cargo and numbers are read from that event. `decision`: `approve` → `approve_flight`, or `split_and_approve` when the card showed `needs_clarification`; `skip` · `drone_unavailable` · `hold` · `other` (`reason_text` required) → the rejection, then `hold_request` / `set_drone_status(…, "maintenance")`; when that follow-up is refused the rejection stands and `unchanged` says why. `via` (`ide` or `ui`) goes into the event. `changes` (#85, only with `approve`) = `{drone_id?, spool_type_id?, items?: {sku: qty}}` replaces those values of the proposal (`items` replaces the whole load; a sku left out is not flown); the flight is then checked by `approve_flight` as always, no weight / battery / fiber recompute. `proposal_approved` carries `edited` (false for `None`, `{}` or values equal to the proposal) and, when edited, `original` = `{drone_id, spool_type_id, items}` of the proposal; a refusal of an edited flight puts `changes` in `proposal_refused` | `proposal_approved`; `proposal_rejected` (then `request_held` / `drone_unavailable`); `proposal_refused` when the flight is refused (the refusal is then raised) | `bad_decision` (also: `changes` with a rejection, an unknown key or a wrong type in `changes`), `unknown_proposal`, `already_decided` (detail: the closing event, its side and time); every `approve_flight` / `split_and_approve` refusal |
 | `start_flight(db, flight_id, expected_min, at=None)` | simulator | `approved → in_flight` | `flight_in_flight` | `unknown_flight`, `not_approved` |
 | `mark_overdue(db, flight_id, at=None)` | simulator | `in_flight → overdue` (F3) | `flight_overdue` | `unknown_flight`, `not_in_flight` |
 | `report_flight(db, report)` | simulator, operator | the end of a flight, OVERVIEW §5 shape. `delivered` with no `dropped` key means everything was dropped; `dropped: []` means nothing was. Drone goes `ready`, or `lost` | `flight_report` | `bad_outcome`, `bad_report` (source or qty), `unknown_flight`, `already_reported`, `over_loaded`, `dropped_not_delivered` |
@@ -42,6 +42,9 @@ fid = store.approve_flight(db, "R-12", "D-3", "spool-10km", {"tourniquet": 4})
 The store does **not** check weight, battery range or fiber length: those are the agent's tool checks, shown on the card (OVERVIEW §4).
 
 Distance is the straight line from the post (`kb_params.post_x_km/post_y_km`, else 0, 0). `cargo_kg` = Σ `items.unit_weight_kg` × qty, spool not included.
+| `edit_request(db, request_id, changes, via="ui", reason_text="")` → `{request_id, state}` | agent (IDE `/edit`), a UI through `python -m store edit-request` | #84: the operator corrects a request. `changes` (all keys optional, `{}` = confirmed as is): `items` = `[{sku, quantity \| null}]` replaces the whole list (`null` = still no quantity, question `What quantity is needed for <sku>?`; an unchanged sku keeps its `quote` and question, a new or changed one gets `entered by operator`); `place` = `{x_km, y_km, note?}` (`location_source: operator`; the old `location_note` is replaced by `note` or cleared); `casualties` = int ≥ 0 (`casualties_quote: entered by operator`). Status and question are then derived: `Where are you?` while there is no place, plus the question of every item without a quantity; none left → `open`. Intake's free-text question is dropped. Allowed on a held request (it stays held) and an `in_progress` one. An open proposal stays open; `approve_flight` re-checks at Approve. Written through `save_request(source="operator")`: one event | `request_updated` with `source: operator`, `via`, `reason_text`, `changed` (`items` · `place` · `casualties`), `before`, `request` (both as `_saved_request`) | `unknown_request`, `request_closed`, `bad_changes` (not an object, unknown key), `bad_items`, `unknown_sku`, `item_twice`, `bad_quantity`, `below_sent` (detail `tourniquet: 2 < 4 sent`), `bad_location`, `bad_casualties`; nothing is written |
+| `merge_request(db, request_id, into, via="ui")` → `{request_id: into, state}` | agent (IDE `/merge`), a UI | #84: the operator confirms a repeat: `request_id` is folded into `into`. Items as in the manual repeat rule (a quantity stated in `request_id` replaces `into`'s, other items of `into` stay, an unclear item is added only if `into` has no quantity for it); `request_id`'s place and casualties fill only what `into` lacks; its inbox links are added to `into`; then `request_id` is cancelled with `merged_into = into`. Status and question of `into` derived as in `edit_request`. "Not a repeat" is `edit_request(db, id, {})` | `request_updated` on `into` (as `edit_request` plus `merged_from`), then `request_cancelled` on `request_id` | `same_request`, `unknown_request`, `request_closed` (either), `merge_in_flight` (a flight of `request_id` not ended), `below_sent`; nothing is written |
+| `cancel_request(db, request_id, reason_text, via="ui", merged_into=None)` → `{}` | agent (IDE `/drop`), a UI | #84: duplicate, wrong or no longer needed. Sets `cancelled_at`, `cancelled_reason`, `merged_into`: `v_request_state.state` becomes `closed` (and `cancelled` 1), so the request leaves the queue; no new state value. A hold is left as is | `request_cancelled` `{reason_text, via, merged_into}` | `unknown_request`, `request_closed` (closed or cancelled already), `cancel_in_flight` (report the flight first), `bad_reason` (empty `reason_text`) |
 
 ## Reading
 
@@ -49,7 +52,7 @@ Distance is the straight line from the post (`kb_params.post_x_km/post_y_km`, el
 |---|---|
 | New events | `store.events_after(db, cursor, types=None)` or `SELECT * FROM events WHERE id > ? ORDER BY id`; keep the last id |
 | Per item amounts (D2) | `v_item_needs`: `request_id, sku, requested, delivered, in_flight, confirmed_need, planned_need` |
-| Request state | `v_request_state`: `request_id, state` (`needs_clarification` · `open` · `in_progress` · `closed`), `held` (0/1), `confirmed_need`, `planned_need`, `received_at`, `updated_at` |
+| Request state | `v_request_state`: `request_id, state` (`needs_clarification` · `open` · `in_progress` · `closed`; also for a cancelled request), `held` (0/1), `cancelled` (0/1, #84), `confirmed_need`, `planned_need`, `received_at`, `updated_at` |
 | Stock | `v_stock`: `sku, initial_qty, on_hand, lost` |
 | Spools | `v_spools`: `spool_type_id, initial_qty, on_hand` |
 | Flights | `v_flights_live`: every `flights` column plus `sender`, `drone_type`, `cargo` (JSON `{sku: {loaded, dropped}}`) |
@@ -96,6 +99,26 @@ The store checks for `failed` and saves the request, message link, `done` status
 
 Every reply above comes with exit code 0: read `error`.
 
+## Edit a request from a UI
+
+`python -m store edit-request` takes one JSON object on stdin and returns one JSON object on stdout (#84), `via: "ui"`; same rules as `decide` (run from `data/store`, shared `BHL_DB_PATH`, exit code 0 always, read `error`).
+
+```json
+{"action": "edit",   "request_id": "R-2", "changes": {"items": [{"sku": "bandage", "quantity": 4}]}, "reason_text": "bandaj = bandage"}
+{"action": "merge",  "request_id": "R-5", "into": "R-1"}
+{"action": "cancel", "request_id": "R-7", "reason_text": "duplicate of R-6"}
+```
+
+| Reply | When |
+|---|---|
+| `{"ok": true, "request_id": "R-2", "state": "open"}` | `edit`, or `merge` (then `request_id` is `into`) |
+| `{"ok": true, "request_id": "R-7"}` | `cancel` |
+| `{"error": "below_sent", "message": "tourniquet: 2 < 4 sent"}` | any refusal of the three functions; nothing is written |
+| `{"error": "bad_action"}`, `{"error": "bad_json"}` | the call itself is wrong |
+| `{"error": "store_unavailable", "message": "database is locked"}` | busy for more than 5 s, or not initialised |
+
+An old `bhl.db` gets the new `requests` columns and the rebuilt `v_request_state` from `python -m store init`.
+
 ## Tables
 
 ### `requests`
@@ -111,6 +134,9 @@ Every reply above comes with exit code 0: read `error`.
 | clarification | TEXT NULL | Where are you? | |
 | held_at, held_reason | TEXT NULL | | via `hold_request` |
 | split_from | TEXT NULL | R-12 | set on the request `split_and_approve` creates |
+| cancelled_at | TEXT NULL | 2026-12-06T01:40:00Z | set by `cancel_request` (#84); the request is `closed` |
+| cancelled_reason | TEXT NULL | duplicate of R-6 | |
+| merged_into | TEXT NULL | R-1 | set when the cancel was a merge |
 | received_at, updated_at | TEXT | 2026-12-05T16:02:11Z | ISO UTC |
 
 ### `request_items` — PK (request_id, sku)

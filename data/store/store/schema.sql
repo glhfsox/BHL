@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS requests (
   held_at         TEXT,                            -- set by hold_request, cleared by release_request (#33)
   held_reason     TEXT,
   split_from      TEXT REFERENCES requests(id),    -- set by split_and_approve (#40)
+  cancelled_at    TEXT,                            -- set by cancel_request (#84): closed, leaves the queue
+  cancelled_reason TEXT,
+  merged_into     TEXT REFERENCES requests(id),    -- set when the cancel was a merge (#84)
   received_at     TEXT NOT NULL,                   -- first message
   updated_at      TEXT NOT NULL,                   -- last change by intake (#33: ends a "skip" early)
   CHECK ((x_km IS NULL) = (y_km IS NULL))
@@ -161,16 +164,19 @@ SELECT request_id, sku, requested, delivered, in_flight,
        MAX(requested - delivered - in_flight, 0) AS planned_need
 FROM v_item_amounts;
 
--- needs_clarification · open · in_progress · closed, plus held.
+-- needs_clarification · open · in_progress · closed, plus held and cancelled.
+-- init_db drops this view first, so a changed definition reaches an old file.
 CREATE VIEW IF NOT EXISTS v_request_state AS
 SELECT r.id AS request_id,
        CASE
+         WHEN r.cancelled_at IS NOT NULL THEN 'closed'
          WHEN r.status = 'needs_clarification' THEN 'needs_clarification'
          WHEN COALESCE(SUM(n.in_flight), 0) > 0 THEN 'in_progress'
          WHEN COALESCE(SUM(n.confirmed_need), 0) = 0 AND COUNT(n.sku) > 0 THEN 'closed'
          ELSE 'open'
        END AS state,
        r.held_at IS NOT NULL AS held,
+       r.cancelled_at IS NOT NULL AS cancelled,
        COALESCE(SUM(n.confirmed_need), 0) AS confirmed_need,
        COALESCE(SUM(n.planned_need), 0)   AS planned_need,
        r.received_at,
