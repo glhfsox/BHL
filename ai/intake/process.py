@@ -1,9 +1,10 @@
-"""One message → a validated draft request, with retries: extract, validate, and on a model error ask again.
+"""One message → a validated draft request: extract, then validate. One model call.
 
-The model's rejected reply and the list of errors go back to it as two more chat turns. After `RETRIES` failed
-retries the message is `Failed` (the inbox row becomes `failed` for manual entry). A retry starts only if a whole call
-still fits before `deadline`. An error from the model call itself (Ollama down, a timeout) is not caught here: the loop
-decides (intake/loop.py).
+Validation never asks again: what it cannot prove from the message it drops and asks the operator about
+(intake/validate.py). Only a reply that is not valid JSON for the schema is retried, with the reply and the error
+as two more chat turns; after `RETRIES` such retries the message is `Failed` (the inbox row becomes `failed` for
+manual entry). A retry starts only if a whole call still fits before `deadline`. An error from the model call itself
+(Ollama down, a timeout) is not caught here: the loop decides (intake/loop.py).
 """
 
 import time
@@ -32,10 +33,8 @@ def process(text: str, aliases: dict[str, str], chat: Chat = ollama_chat, retrie
             return Failed([*result.errors, "no time left for another try"])
         reply = chat(messages, schema)
         try:
-            result = validate(text, parse(reply, model), aliases, variant)
+            return validate(text, parse(reply, model), aliases, variant)
         except ExtractionError as err:
             result = Failed([f"the reply does not match the JSON schema: {err}"])
-        if isinstance(result, Draft):
-            return result
         messages = messages + prompt.retry(reply, result.errors)
     return result

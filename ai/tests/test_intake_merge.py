@@ -86,6 +86,13 @@ def test_casualties_take_the_latest_report():
         "casualties"] == 3
 
 
+def test_how_many_wounded_stays_until_a_message_gives_the_number():
+    old = req(clarification="How many wounded?")  # the store keeps an unknown number of wounded as 0
+    assert merge.merge(old, req(place=None, casualties=None), {}, False)["status"] == "needs_clarification"
+    answered = merge.merge(old, req(place=None, casualties=3), {}, False)
+    assert (answered["status"], answered["clarification"], answered["casualties"]) == ("open", None, 3)
+
+
 # --- through the loop, real store ---
 
 BASE = {"sender": "Birch-2", "sender_quote": "this is Birch-2", "location": None, "location_quote": None,

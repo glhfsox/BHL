@@ -14,29 +14,25 @@ class Variant:
     mode: Literal["cue", "free"] = "cue"  # cue: `add` needs the words that ask for more; free: the model decides
     sku: Literal["code", "model", "both"] = "code"  # who maps the item name to a catalog sku (see validate.pick_sku)
     schema_in_prompt: bool = True  # the JSON schema also in the system prompt, not only in Ollama `format`
-    few_shot: int = 0  # worked examples (0–2) as chat turns before the message
+    few_shot: int = 0  # worked examples (0–3) as chat turns before the message
 
 
-DEFAULT = Variant(sku="both", schema_in_prompt=False, few_shot=2)
+DEFAULT = Variant(sku="both", schema_in_prompt=False, few_shot=3)
 
 SYSTEM = """You read one radio message sent to a drone supply post and extract a supply request.
 Return only JSON{schema}
 
 Rules:
-- Extract only what the message says. Never guess. If a field is not in the message, use null.
-- Every value comes with a quote: the shortest exact words from the message that support it.
-  Copy the words exactly, do not rephrase. For an item, quote only the item and its number ("six tourniquets").
+- Copy words exactly as they are in the message; do not rephrase or correct them. Never guess: a field the message
+  does not give is null.
 - sender: the callsign of whoever is speaking ("this is Birch-2" gives "Birch-2"), not the post they call.
-- location: the place as the sender says it ("near the tree line", "grid 4.2 6.1"). Do not convert it.
+- location: where the sender is, in their words ("near the tree line", "grid 4.2 6.1", "2 km north of the tower").
   "Base" or "post" as the one the message is sent to is not a location.
-- x_km, y_km: only when the message gives coordinates in km from the post ("grid 4.2 6.1", "x 4.2 y 6.1"):
-  the first number is x (east), the second is y (north). Otherwise null.
-- landmark: the named place, without "at", "near" or "by" ("tree line", "water tower"). Otherwise null.
-- offset_km, direction: only for a distance from a place ("2 km north of the tower": offset_km 2, direction "N",
-  landmark "tower"). direction is one of N, NE, E, SE, S, SW, W, NW. From the post: landmark "post".
-- casualties: the number of wounded, as a number.
-- items: one entry per item. name is the item as written ("tourniquets"). quantity is the number as digits;
-  "a" or "an" is 1; no number at all is null.
+- landmark: the named place inside location, without "at", "near" or "by" ("tree line", "tower"; "post" for the
+  post). null for a grid reference.
+- casualties_quote: the words that give the number of wounded ("three wounded", "2 WIA").
+- items: one entry per item asked for. name is the item as written ("tourniquets"). quote is the item with its
+  number ("six tourniquets", "a flare gun"); when the message gives no number, neither does the quote ("some water").
 {mode}{sku}"""
 
 MODE = {
@@ -54,28 +50,26 @@ SKU = """- sku: the catalog sku the name means, also when the name is misspelled
 {catalog}
 """
 
-# Two worked examples. Callsigns and places are not in the eval set.
+# Worked examples. Their callsign and places are in neither eval set (eval/intake_set.json, data/generator). The
+# last one has no callsign and no place: without it the model copies the examples' callsign into such a message.
 SHOTS = [
-    ("Post, Maple-5 at the pump house, three wounded, need 4 tourniquets and two bandages", {
-        "sender": "Maple-5", "sender_quote": "Maple-5", "location": "at the pump house",
-        "location_quote": "at the pump house", "x_km": None, "y_km": None, "landmark": "pump house", "offset_km": None,
-        "direction": None, "casualties": 3, "casualties_quote": "three wounded",
+    ("Post, Hazel-4 at the pump house, three wounded, need 4 tourniquets and two bandages", {
+        "sender": "Hazel-4", "location": "at the pump house", "landmark": "pump house",
+        "casualties_quote": "three wounded",
         "items": [
-            {"name": "tourniquets", "quantity": 4, "mode": "set", "quote": "4 tourniquets", "mode_quote": None,
-             "sku": "tourniquet"},
-            {"name": "bandages", "quantity": 2, "mode": "set", "quote": "two bandages", "mode_quote": None,
-             "sku": "bandage"},
+            {"name": "tourniquets", "quote": "4 tourniquets", "mode": "set", "mode_quote": None, "sku": "tourniquet"},
+            {"name": "bandages", "quote": "two bandages", "mode": "set", "mode_quote": None, "sku": "bandage"},
         ]}),
-    ("Maple-5 again, also send 3 more litres of water and a flare gun", {
-        "sender": "Maple-5", "sender_quote": "Maple-5 again", "location": None, "location_quote": None,
-        "x_km": None, "y_km": None, "landmark": None, "offset_km": None, "direction": None,
-        "casualties": None, "casualties_quote": None,
+    ("Hazel-4 again, also send 3 more litres of water and a flare gun", {
+        "sender": "Hazel-4", "location": None, "landmark": None, "casualties_quote": None,
         "items": [
-            {"name": "water", "quantity": 3, "mode": "add", "quote": "3 more litres of water",
-             "mode_quote": "also send 3 more", "sku": "water_l"},
-            {"name": "flare gun", "quantity": 1, "mode": "set", "quote": "a flare gun", "mode_quote": None,
-             "sku": None},
+            {"name": "water", "quote": "3 more litres of water", "mode": "add", "mode_quote": "also send 3 more",
+             "sku": "water_l"},
+            {"name": "flare gun", "quote": "a flare gun", "mode": "set", "mode_quote": None, "sku": None},
         ]}),
+    ("...need six mags [static] one wounded, over", {
+        "sender": None, "location": None, "landmark": None, "casualties_quote": "one wounded",
+        "items": [{"name": "mags", "quote": "six mags", "mode": "set", "mode_quote": None, "sku": "ammo_556_box"}]}),
 ]
 
 

@@ -1,7 +1,7 @@
-"""Location: the model's place fields → `x_km, y_km` on the local grid (km, x east, y north, post at `kb_params` post_x_km, post_y_km).
+"""Location: the place words → `x_km, y_km` on the local grid (km, x east, y north, post at `kb_params` post_x_km, post_y_km).
 
-`check` finds model errors in the place fields (a number or name that is not in the quote, half a pair): the caller
-retries. `locate` resolves a validated place, in this order:
+`read` takes the numbers out of the place words (grid coordinates, or a distance and a direction): the model only
+copies the words, so it cannot get a number wrong. `locate` resolves a validated place, in this order:
 
 1. grid coordinates ("grid 4.2 6.1")                         → source `message`
 2. a landmark, plus an offset ("2 km north of the tower")      → source `landmark`
@@ -27,6 +27,7 @@ COMPASS = re.compile(
 )
 SIGNED = re.compile(r"(?:(?<![\w.])-|\bminus\s+)?\d+(?:\.\d+)?")
 LABELLED = re.compile(r"\b([xy])\s*[:=]?\s*((?:-|minus\s+)?\d+(?:\.\d+)?)")
+METRES = re.compile(r"\d\s*(?:m|met(?:re|er)s?)\b")
 POST = {"post", "base", "the post", "the base", "our post", "the drone post"}
 WHERE = "Where are you? Send grid x y in km."
 
@@ -72,36 +73,15 @@ def coordinates_in(quote: str) -> tuple[float, float] | None:
     return (found[0], found[1]) if len(found) == 2 else None
 
 
-def check(ex: Extraction) -> list[str]:
-    """Model errors in the place fields. Empty when they all agree with `location_quote`."""
-    fields = (ex.x_km, ex.y_km, ex.landmark, ex.offset_km, ex.direction)
-    if ex.location is None or ex.location_quote is None:
-        return ["location: x_km, y_km, landmark, offset_km and direction need location and its quote"] if any(
-            f is not None for f in fields) else []
-    quote, errors = ex.location_quote, []
-    if (ex.x_km is None) != (ex.y_km is None):
-        errors.append("location: give both x_km and y_km, or neither")
-    elif ex.x_km is not None:
-        if ex.landmark is not None or ex.offset_km is not None:
-            errors.append("location: give either x_km, y_km or a landmark, not both")
-        elif coordinates_in(quote) != (ex.x_km, ex.y_km):
-            errors.append(f"location: x_km {ex.x_km:g}, y_km {ex.y_km:g} are not the numbers in {quote!r}, in order")
-    if (ex.offset_km is None) != (ex.direction is None):
-        errors.append("location: give both offset_km and direction, or neither")
-    elif ex.offset_km is not None:
-        if ex.landmark is None:
-            errors.append("location: an offset needs the landmark it is from (\"post\" for the post)")
-        if numbers(quote) != [ex.offset_km] or ex.offset_km <= 0:
-            errors.append(f"location: offset_km {ex.offset_km:g} is not the distance in {quote!r}")
-        if compass(quote) != ex.direction:
-            errors.append(f"location: direction {ex.direction} is not the direction in {quote!r}")
-    if ex.x_km is None and ex.offset_km is None and compass(quote) and numbers(quote):
-        errors.append(f"location: {quote!r} gives a distance and a direction; fill offset_km, direction, landmark")
-    elif ex.x_km is None and ex.offset_km is None and coordinates_in(quote):
-        errors.append(f"location: {quote!r} gives coordinates; fill x_km and y_km")
-    if ex.landmark is not None and without_the(norm(ex.landmark)) not in norm(quote):
-        errors.append(f"location: landmark {ex.landmark!r} is not in its quote {quote!r}")
-    return errors
+def read(quote: str) -> tuple[float | None, float | None, float | None, str | None]:
+    """(x_km, y_km, offset_km, direction) as the place words state them: one distance with a direction ("2 km north
+    of the tower", "300 m west of the post"), else grid coordinates ("grid 4.2 6.1"), else nothing."""
+    found, way = numbers(quote), compass(quote)
+    if way and len(found) == 1 and found[0] > 0:
+        metres = METRES.search(alpha2digit(norm(quote), "en", threshold=0))
+        return None, None, found[0] / 1000 if metres else found[0], way
+    xy = coordinates_in(quote)
+    return (*xy, None, None) if xy else (None, None, None, None)
 
 
 def find_landmarks(text: str, landmarks: dict[str, tuple[float, float]]) -> set[tuple[float, float]]:
@@ -148,8 +128,8 @@ def locate(request: dict, ex: Extraction, landmarks: dict[str, tuple[float, floa
            last_place: tuple[float, float] | None, post: tuple[float, float] = (0.0, 0.0)) -> dict:
     """The request with its place: coordinates and source, or a question first in `clarification`."""
     place = resolve(ex, landmarks, last_place, post)
-    if ex.offset_km is None and norm(ex.location or "") in POST:
-        request = {**request, "location_note": None}  # "Base" was the one called, not a place
+    if ex.offset_km is None and POST & {norm(ex.location or ""), norm(ex.landmark or "")}:
+        request = {**request, "location_note": None}  # "Base", "to base": the one called, not a place
     if isinstance(place, Place):
         return {**request, "x_km": place.x_km, "y_km": place.y_km, "location_source": place.source}
     clarification = " ".join(q for q in (place, request.get("clarification")) if q)

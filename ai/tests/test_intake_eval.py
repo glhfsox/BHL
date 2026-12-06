@@ -53,7 +53,7 @@ def test_failed_scores_nothing_and_keeps_the_errors():
 
 def test_free_mode_accepts_add_without_cue_words():
     no_cue = reply(mode_quote=None)
-    assert isinstance(run_case(CASE, "baseline", ALIASES, CATALOG, chat_of(*[no_cue] * 3)).get("errors"), list)
+    assert run_case(CASE, "baseline", ALIASES, CATALOG, chat_of(no_cue))["got"]["modes"] == {"tourniquet": "set"}
     assert run_case(CASE, "mode_free", ALIASES, CATALOG, chat_of(no_cue))["scores"]["all"]
 
 

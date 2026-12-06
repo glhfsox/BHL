@@ -7,11 +7,13 @@ are dropped first, unless asked with `add` (`drop_flown`). Then, per item of the
 - a vague mention of an item that already has a quantity keeps it; with `add` ("some more water") it asks
   "How many more water?".
 The place: a stated place replaces the old one (a place we cannot find asks again); no place keeps the old one.
-Questions about the place and the unclear items are rebuilt. The others (unknown item, how many more, possible repeat)
+Questions about the place, the wounded and the unclear items are rebuilt. The others (unknown item, how many more, possible repeat)
 stay until the operator clears them: they are kept only as text, so we cannot tell when they are answered.
 """
 
 import re
+
+from intake.validate import WOUNDED
 
 PLACE_QUESTION = re.compile(r"Where (?:are you|is .+?)\? Send grid x y in km\.")
 STICKY = re.compile(
@@ -46,10 +48,12 @@ def merge(old: dict, new: dict, modes: dict[str, str], place_stated: bool) -> di
     source = new if place_stated else old
     place = {k: source.get(k) for k in PLACE_FIELDS}
     place_question = PLACE_QUESTION.search(source.get("clarification") or "") if place["x_km"] is None else None
-    questions = [place_question[0] if place_question else None, *(u["question"] for u in unclear.values()),
+    has_casualties = new.get("casualties") is not None
+    asked_wounded = any(WOUNDED in (r.get("clarification") or "") for r in (old, new))
+    wounded = WOUNDED if asked_wounded and not has_casualties and not old.get("casualties") else None  # the store keeps 0
+    questions = [place_question[0] if place_question else None, wounded, *(u["question"] for u in unclear.values()),
                  *sticky(old), *sticky(new), *more]
     clarification = " ".join(dict.fromkeys(q for q in questions if q)) or None
-    has_casualties = new.get("casualties") is not None
     return {
         **place,
         "status": "needs_clarification" if clarification else "open",
