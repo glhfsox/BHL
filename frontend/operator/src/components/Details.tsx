@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { agent } from "../lib/api";
-import { replyText } from "./AgentPanel";
+import { agent, replyText } from "../lib/api";
 import { inFlightText, quantity, stillNeededText } from "../lib/queue";
 import type { Snapshot } from "../lib/api";
 import type { Request } from "../lib/types";
