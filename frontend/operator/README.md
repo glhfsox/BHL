@@ -23,23 +23,24 @@ One page, top to bottom:
 
 ## Status: what is not done yet
 
-Everything renders from **demo data**; nothing reads or writes the store. Pick an item, put your login next to it in a PR, and keep this list current.
+The console reads the store through its own local API (`server/`, a Vite plugin: `GET /api/snapshot` every 3 s, `POST /api/decide`, `POST /api/edit-request`, both calling `python3 -m store …` with the shared `BHL_DB_PATH`). Without a readable store it shows the demo data. Pick an item, put your login next to it in a PR, and keep this list current.
 
 ### 1. Data (blocks most of the rest)
-- [ ] **Decide how the browser gets the store.** The app is client-only; SQLite must be read on the machine. Options: (a) a small Node server (or Vite middleware) in `frontend/operator/` using `node:sqlite` read-only, like `frontend/src/monitor/sqlite-source.ts`; (b) reuse the ELEOS server functions. Same `BHL_DB_PATH` as everyone else.
-- [ ] Replace `src/lib/demo.ts` with reads from the store views (`v_request_state`, `v_item_needs`, `v_flights_live`, `events`, `inbox`; [contracts/data/store.md](../../contracts/data/store.md#reading)). Do not recompute needed / delivered / in flight: take them from `v_item_needs`.
-- [ ] Refresh: a change in the store shows within 5 s (B1). If the file can't be read, keep the last data and mark it stale; the header now says "Live · demo data" with a fixed time.
+- [x] **Decide how the browser gets the store.** Done: (a), `server/` in this folder. The app is client-only; SQLite must be read on the machine. Options: (a) a small Node server (or Vite middleware) in `frontend/operator/` using `node:sqlite` read-only, like `frontend/src/monitor/sqlite-source.ts`; (b) reuse the ELEOS server functions. Same `BHL_DB_PATH` as everyone else.
+- [x] Replace `src/lib/demo.ts` with reads from the store views (`v_request_state`, `v_item_needs`, `v_flights_live`, `events`, `inbox`; [contracts/data/store.md](../../contracts/data/store.md#reading)). Do not recompute needed / delivered / in flight: take them from `v_item_needs`.
+- [x] Refresh: a change in the store shows within 5 s (B1). If the file can't be read, keep the last data and mark it stale; the header now says "Live · demo data" with a fixed time.
 - [ ] KB values are hard-coded: scoring (`KB` in `queue.ts`), spool lengths (`SPOOL_REACH`), loss limit (`FlightReport.tsx`), post at (0, 0), landmarks (`LANDMARKS`). Read them from `kb_params`, `urgency_levels`, `spool_types` and `landmarks`.
 - [ ] Proposal card text and the "all 7 checks pass" line are fixed strings: take them from the open `proposal_made` event (it carries the card text and the checks; [contracts/ai/events.md](../../contracts/ai/events.md#from-a-ui-71)).
 
 ### 2. Buttons that do nothing yet
 | Button | Where | Should call |
 |---|---|---|
-| **Approve** / **Reject…** (reason: skip, drone unavailable, hold, other + text) | details → Agent proposal | `python -m store decide` with `proposal_id` of the open `proposal_made` (#71, #78). Show `already_decided` / refusals on the card. |
+| ~~**Approve** / **Reject…**~~ | details → Agent proposal | done: `ProposalCard.tsx`, also Edit then approve (#85) |
 | **Delivered / Lost… / Returned** (disabled) | flight report of an overdue flight | `ai/run-cli.sh outcome …` (same as `/outcome`) |
 | **Recover…** | messages, failed rows | a form → `python -m store recover-inbox` (#55); ELEOS has one to copy from (`frontend/src/monitor/recover-inbox.server.ts`) |
 
 ### 3. Actions with no button yet
+- [x] Edit / merge / cancel a request (#84): `RequestEdit.tsx`.
 - [ ] Ask for proposals (`ai/run-cli.sh next`, same as `/next`): a button near the queue, then show the proposal on its request.
 - [ ] Release a held request (`ai/run-cli.sh release R-08`) and Hold (#82).
 - [ ] Split + approve the clear part of a `needs_clarification` request (#40): `decide` with `approve` does it when the card showed `needs_clarification`.

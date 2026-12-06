@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 
-afterEach(cleanup);
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("App", () => {
   it("opens the details of a request clicked on the map", () => {
@@ -38,6 +44,11 @@ describe("App", () => {
     expect(within(details).getByText("1 of 2")).toBeTruthy();
     fireEvent.click(within(details).getByRole("button", { name: "← R-17 / Cedar-6" }));
     expect(within(details).getByText("R-17 / Cedar-6")).toBeTruthy();
+  });
+
+  it("falls back to demo data when the API fails", () => {
+    render(<App />);
+    expect(screen.getByText(/Demo data/)).toBeTruthy();
   });
 
   it("does not show a score", () => {

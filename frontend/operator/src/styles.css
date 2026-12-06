@@ -129,3 +129,31 @@ h3 { margin: 0 0 6px; font-size: 15px; }
 .card .table th:last-child, .card .table td:last-child { padding-right: 16px; }
 .row-selected { background: #f0f0f0; box-shadow: inset 3px 0 0 var(--fg); }
 .row-link { background: transparent; border: 0; padding: 0; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(14, 14, 14, 0.3); }
+
+/* ProposalCard */
+.proposal-card { margin-top: 10px; border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: grid; gap: 8px; }
+.proposal-card h3 { margin: 0; font-size: 14px; }
+.pc-grid { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.pc-load, .pc-checks { margin: 0; padding-left: 18px; }
+.pc-checks { list-style: none; padding: 0; }
+.pc-fail { background: #fdecec; color: #8a1c1c; padding: 2px 6px; border-radius: var(--radius); }
+.pc-ok { color: var(--muted); padding: 2px 6px; }
+.pc-text { white-space: pre-wrap; font-size: 12px; }
+.pc-note { margin: 0; color: var(--muted); }
+.pc-error { margin: 0; color: #8a1c1c; font-weight: 600; }
+.pc-info { margin: 0; font-weight: 600; }
+.pc-edited { font-size: 11px; background: #efefef; border-radius: var(--radius); padding: 1px 6px; }
+.pc-form { display: grid; gap: 6px; }
+.pc-form label { display: grid; gap: 2px; }
+.pc-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pc-actions button { height: 32px; padding: 0 12px; }
+.proposal-card button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* RequestEdit */
+.req-edit fieldset { border: 0; padding: 0; margin: 0 0 8px; }
+.req-edit legend { font-size: 12px; color: var(--muted); padding: 0; margin-bottom: 4px; }
+.re-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
+.re-col { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.req-edit input, .req-edit select { height: 28px; border: 1px solid var(--border); border-radius: var(--radius); padding: 0 6px; font: inherit; }
+.req-edit input[type="number"] { width: 80px; }
+.re-error { color: #b00020; font-weight: 600; margin: 4px 0; }
