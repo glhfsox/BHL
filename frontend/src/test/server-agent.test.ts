@@ -6,10 +6,11 @@ import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { Snapshot } from "../lib/api";
+import { venvPython } from "../../server/agent";
 import { handleApi } from "../../server/handlers";
 import { REPO_ROOT } from "../../server/paths";
 
-const haveAgent = existsSync(resolve(REPO_ROOT, "ai/.venv/bin/python"));
+const haveAgent = existsSync(venvPython());
 let dir = "";
 let db = "";
 const env = () => ({ ...process.env, BHL_DB_PATH: db, PYTHONUTF8: "1" });

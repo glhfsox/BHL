@@ -67,7 +67,7 @@ starts the model, intake, the simulator, the console and the radio traffic, and 
 [localhost:5174](http://localhost:5174). Proposals appear on their requests: approve or reject them there.
 Ctrl-C stops everything.
 
-To drive the agent from a JetBrains IDE chat instead, set the path of `ai/run-agent.sh` in `~/.jetbrains/acp.json`
+To drive the agent from a JetBrains IDE chat instead, set the path of `ai/run-agent.sh` (Windows: `ai\run-agent.cmd`) in `~/.jetbrains/acp.json`
 as in [ai/acp.example.json](ai/acp.example.json), start with `python3 run.py --ide` and type `/next`.
 
 ## Measured

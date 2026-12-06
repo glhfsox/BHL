@@ -1,7 +1,8 @@
-// POST /api/agent: the dispatch agent's operator commands (ai/run-cli.sh) and /hold (through the store).
+// POST /api/agent: the dispatch agent's operator commands (python -m agent.cli, as ai/run-cli.sh does) and /hold
+// (through the store).
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { delimiter, resolve } from "node:path";
 
 import type { AgentCommand, AgentReply, AgentStatus } from "../src/lib/api";
 import { REPO_ROOT, resolveDbPath } from "./paths.ts";
@@ -14,7 +15,15 @@ const FLIGHT_ID = /^F-\d+$/;
 const FREE_TEXT_MAX = 300;
 
 const aiDir = () => resolve(REPO_ROOT, "ai");
-const agentAvailable = () => existsSync(resolve(aiDir(), ".venv/bin/python")) && existsSync(resolve(aiDir(), "run-cli.sh"));
+/** The Python of ai/.venv, called directly: no bash, so the commands also work on Windows. */
+export const venvPython = () => resolve(aiDir(), process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python");
+const agentAvailable = () => existsSync(venvPython());
+const cliEnv = (dbPath: string) => ({
+  ...process.env,
+  BHL_DB_PATH: dbPath,
+  PYTHONUTF8: "1",
+  PYTHONPATH: [resolve(REPO_ROOT, "data/store"), process.env["PYTHONPATH"]].filter(Boolean).join(delimiter), // the store package
+});
 
 // State of the one round this server may run (module level: one server, one operator).
 let round: ChildProcess | null = null;
@@ -45,9 +54,9 @@ function collect(stream: NodeJS.ReadableStream | null) {
 function startRound(dbPath: string): { status: number; reply: AgentReply } {
   if (round) return { status: 409, reply: { ok: false, error: "round_running", message: "A round is already running." } };
   lastOutput = [];
-  const child = spawn("bash", [resolve(aiDir(), "run-cli.sh"), "next"], {
+  const child = spawn(venvPython(), ["-m", "agent.cli", "next"], {
     cwd: aiDir(),
-    env: { ...process.env, BHL_DB_PATH: dbPath, PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" },
+    env: { ...cliEnv(dbPath), PYTHONUNBUFFERED: "1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   round = child;
@@ -66,9 +75,9 @@ function startRound(dbPath: string): { status: number; reply: AgentReply } {
 function runCli(args: string[], dbPath: string): Promise<{ code: number; text: string }> {
   return new Promise((resolveRun) => {
     execFile(
-      "bash",
-      [resolve(aiDir(), "run-cli.sh"), ...args],
-      { cwd: aiDir(), env: { ...process.env, BHL_DB_PATH: dbPath, PYTHONUTF8: "1" }, timeout: CLI_TIMEOUT_MS },
+      venvPython(),
+      ["-m", "agent.cli", ...args],
+      { cwd: aiDir(), env: cliEnv(dbPath), timeout: CLI_TIMEOUT_MS },
       (error, stdout, stderr) => {
         const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
         const text = (stdout.trim() || (error ? (stderr.trim() || error.message) : "")).trim();
