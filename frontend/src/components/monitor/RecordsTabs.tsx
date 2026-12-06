@@ -25,6 +25,7 @@ const KIND_LABEL: Record<AuditKind, string> = {
   flight: "Flight",
   report: "Report",
   status: "Status",
+  edit: "Operator edit",
 };
 
 function FlightReport({
