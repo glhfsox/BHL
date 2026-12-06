@@ -173,6 +173,16 @@ export interface OpenProposal {
   card: string | null;
 }
 
+export interface FleetDrone {
+  droneId: string;
+  status: string;
+}
+
+export interface SpoolStock {
+  spoolTypeId: string;
+  onHand: number;
+}
+
 export interface Snapshot {
   takenAt: string;
   requests: ResupplyRequest[];
@@ -182,6 +192,10 @@ export interface Snapshot {
   inbox: InboxBacklog;
   /** Open agent proposals, oldest first. */
   proposals: OpenProposal[];
+  /** Drones and their status, for editing a proposal. */
+  fleet: FleetDrone[];
+  /** Spools on hand per type, for editing a proposal. */
+  spools: SpoolStock[];
   failedInbox?: {
     messages: { id: number; text: string; error: string | null; receivedAt: string }[];
     catalog: ItemDef[];

@@ -559,4 +559,14 @@ export const fixtureSnapshot: Snapshot = {
       card: "R-10 Rowan-3, Grid 39-08, 5.0 km\nD-1 with 10 field dressings and 2 radio batteries\nBattery check failed: needs 38%, drone has 31%.",
     },
   ],
+  fleet: [
+    { droneId: "D-1", status: "ready" },
+    { droneId: "D-2", status: "ready" },
+    { droneId: "D-3", status: "maintenance" },
+  ],
+  spools: [
+    { spoolTypeId: "fiber-10", onHand: 4 },
+    { spoolTypeId: "fiber-15", onHand: 2 },
+    { spoolTypeId: "fiber-5", onHand: 0 },
+  ],
 };

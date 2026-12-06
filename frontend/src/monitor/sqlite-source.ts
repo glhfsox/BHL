@@ -10,6 +10,7 @@ import type { SnapshotSource } from "./source";
 import type {
   AuditEvent,
   AuditKind,
+  FleetDrone,
   Flight,
   FlightStatus,
   InboxBacklog,
@@ -26,6 +27,7 @@ import type {
   ResupplyRequest,
   Snapshot,
   SnapshotResult,
+  SpoolStock,
   UnclearItem,
 } from "./types";
 import { INBOX_ROW_LIMIT } from "./types";
@@ -437,7 +439,8 @@ function auditSummary(
       return `Request ${r} released from hold.`;
     case "proposal_approved": {
       const items = list(p.items, name);
-      return `Operator approved flight ${f} for ${r}${items ? ` with ${items}` : ""}.`;
+      const edited = p.edited === true ? " (edited by the operator)" : "";
+      return `Operator approved flight ${f} for ${r}${items ? ` with ${items}` : ""}${edited}.`;
     }
     case "proposal_made":
       return `Proposal made for ${r}.`;
@@ -617,6 +620,19 @@ function readInbox(db: DatabaseSync): InboxBacklog {
   };
 }
 
+function readFleet(db: DatabaseSync): FleetDrone[] {
+  return tryAll(db, "SELECT drone_id, status FROM fleet ORDER BY drone_id").map((r) => ({
+    droneId: String(r["drone_id"]),
+    status: String(r["status"]),
+  }));
+}
+
+function readSpools(db: DatabaseSync): SpoolStock[] {
+  return tryAll(db, "SELECT spool_type_id, on_hand FROM v_spools ORDER BY spool_type_id").map(
+    (r) => ({ spoolTypeId: String(r["spool_type_id"]), onHand: Number(r["on_hand"]) }),
+  );
+}
+
 /** Pure mapping of an open store connection onto a snapshot (used by tests too). */
 export function readSnapshot(db: DatabaseSync): Snapshot {
   const flights = readFlights(db);
@@ -632,6 +648,8 @@ export function readSnapshot(db: DatabaseSync): Snapshot {
     map: readMap(db),
     inbox: readInbox(db),
     proposals: readOpenProposals(db),
+    fleet: readFleet(db),
+    spools: readSpools(db),
     ...(failedMessages.length
       ? {
           failedInbox: {
@@ -675,6 +693,8 @@ export function createSqliteSource(path: string = resolveDbPath()): SnapshotSour
             map: { post: { xKm: 0, yKm: 0 }, landmarks: [] },
             inbox: { pendingCount: 0, failedCount: 0, pending: [], failed: [] },
             proposals: [],
+            fleet: [],
+            spools: [],
           },
           freshness: {
             state: "stale",

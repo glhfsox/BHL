@@ -410,3 +410,46 @@ describe("open proposals", () => {
     db.close();
   });
 });
+
+describe("fleet and spools", () => {
+  it("reads drone status and spools on hand (initial minus flights)", () => {
+    const path = join(dir, "fleet.db");
+    const db = new DatabaseSync(path);
+    db.exec(FOREIGN_TABLES);
+    db.exec(SCHEMA);
+    db.exec(SEED);
+    db.exec("INSERT INTO spool_types VALUES ('spool-15km')");
+    db.exec("INSERT INTO spools VALUES ('spool-10km', 6), ('spool-15km', 3)");
+    db.exec("UPDATE fleet SET status = 'maintenance' WHERE drone_id = 'D-2'");
+    db.close();
+
+    const ro = new DatabaseSync(path, { readOnly: true });
+    try {
+      const snap = readSnapshot(ro);
+      expect(snap.fleet).toEqual([
+        { droneId: "D-1", status: "ready" },
+        { droneId: "D-2", status: "maintenance" },
+      ]);
+      expect(snap.spools).toEqual([
+        { spoolTypeId: "spool-10km", onHand: 2 },
+        { spoolTypeId: "spool-15km", onHand: 3 },
+      ]);
+    } finally {
+      ro.close();
+    }
+  });
+
+  it("falls back to empty lists without the fleet table and spool view", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec(FOREIGN_TABLES);
+    db.exec(SCHEMA);
+    db.exec("DROP VIEW v_spools; DROP VIEW v_flights_live; DROP TABLE fleet;");
+    db.exec(
+      "CREATE VIEW v_flights_live AS SELECT f.*, '' AS sender, '' AS drone_type, '{}' AS cargo FROM flights f",
+    );
+    const snap = readSnapshot(db);
+    expect(snap.fleet).toEqual([]);
+    expect(snap.spools).toEqual([]);
+    db.close();
+  });
+});

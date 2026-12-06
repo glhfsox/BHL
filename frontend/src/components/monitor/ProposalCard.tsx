@@ -1,6 +1,20 @@
-import { useState, type FormEvent } from "react";
+import { createContext, useContext, useState, type FormEvent } from "react";
 
-import type { OpenProposal } from "@/monitor/types";
+import type { FleetDrone, OpenProposal, SpoolStock } from "@/monitor/types";
+
+/** Drones and spools the editor may offer; provided once by the page from the snapshot. */
+const ResourcesContext = createContext<{ fleet: FleetDrone[]; spools: SpoolStock[] }>({
+  fleet: [],
+  spools: [],
+});
+export const ProposalResources = ResourcesContext.Provider;
+
+/** What the operator changed; every key is optional (the store contract of #85). */
+export interface ProposalChanges {
+  drone_id?: string;
+  spool_type_id?: string;
+  items?: Record<string, number>;
+}
 
 const fieldClass = "rounded border border-border bg-background px-2 py-1";
 const buttonClass =
@@ -25,10 +39,53 @@ function ProposalCard({
 }: {
   proposal: OpenProposal;
   itemName: (sku: string) => string;
-  decide: (proposal: OpenProposal, decision: string, reasonText?: string) => Promise<void>;
+  decide: (
+    proposal: OpenProposal,
+    decision: string,
+    reasonText?: string,
+    changes?: ProposalChanges,
+  ) => Promise<void>;
   disabled: boolean;
 }) {
+  const { fleet, spools } = useContext(ResourcesContext);
   const [rejecting, setRejecting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [drone, setDrone] = useState(proposal.droneId);
+  const [spool, setSpool] = useState(proposal.spoolTypeId);
+  const [qty, setQty] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(proposal.items).map(([sku, n]) => [sku, String(n)])),
+  );
+  const droneOptions = fleet
+    .filter((d) => d.status === "ready" || d.droneId === proposal.droneId)
+    .map((d) => d.droneId);
+  if (!droneOptions.includes(proposal.droneId)) droneOptions.unshift(proposal.droneId);
+  const spoolOptions = spools
+    .filter((s) => s.onHand > 0 || s.spoolTypeId === proposal.spoolTypeId)
+    .map((s) => s.spoolTypeId);
+  if (!spoolOptions.includes(proposal.spoolTypeId)) spoolOptions.unshift(proposal.spoolTypeId);
+  const skus = Object.keys(proposal.items);
+  const quantities = Object.fromEntries(
+    skus.map((sku) => [sku, Math.trunc(Number(qty[sku] ?? "0"))]),
+  );
+  const badQty = skus.some(
+    (sku) => !Number.isFinite(quantities[sku]) || (quantities[sku] ?? 0) < 0,
+  );
+  const itemsChanged = skus.some((sku) => quantities[sku] !== proposal.items[sku]);
+  const noLoad = skus.every((sku) => (quantities[sku] ?? 0) === 0);
+
+  function submitEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (badQty || noLoad) return;
+    const changes: ProposalChanges = {};
+    if (drone !== proposal.droneId) changes.drone_id = drone;
+    if (spool !== proposal.spoolTypeId) changes.spool_type_id = spool;
+    if (itemsChanged) {
+      changes.items = Object.fromEntries(
+        skus.filter((sku) => (quantities[sku] ?? 0) > 0).map((sku) => [sku, quantities[sku] ?? 0]),
+      );
+    }
+    void decide(proposal, "approve", undefined, Object.keys(changes).length ? changes : undefined);
+  }
   const [reason, setReason] = useState<string>("skip");
   const [text, setText] = useState("");
   const blocked = reason === "other" && text.trim() === "";
@@ -97,11 +154,70 @@ function ProposalCard({
           type="button"
           className={buttonClass}
           disabled={disabled}
+          onClick={() => setEditing(!editing)}
+        >
+          Edit &amp; approve
+        </button>
+        <button
+          type="button"
+          className={buttonClass}
+          disabled={disabled}
           onClick={() => setRejecting(!rejecting)}
         >
           Reject…
         </button>
       </div>
+      {editing && (
+        <form onSubmit={submitEdit} className="flex flex-wrap items-end gap-2">
+          <fieldset disabled={disabled} className="flex flex-wrap items-end gap-2">
+            <legend className="sr-only">Edit proposal {proposal.id}</legend>
+            <label className="grid gap-1">
+              Drone
+              <select
+                value={drone}
+                onChange={(e) => setDrone(e.target.value)}
+                className={fieldClass}
+              >
+                {droneOptions.map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1">
+              Spool
+              <select
+                value={spool}
+                onChange={(e) => setSpool(e.target.value)}
+                className={fieldClass}
+              >
+                {spoolOptions.map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {skus.map((sku) => (
+              <label key={sku} className="grid gap-1">
+                {itemName(sku)} (0 = not flown)
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={qty[sku] ?? ""}
+                  onChange={(e) => setQty({ ...qty, [sku]: e.target.value })}
+                  className={`${fieldClass} w-20`}
+                />
+              </label>
+            ))}
+            <button type="submit" className={primaryClass} disabled={badQty || noLoad}>
+              Approve with changes
+            </button>
+          </fieldset>
+        </form>
+      )}
       {rejecting && (
         <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
           <fieldset disabled={disabled} className="flex flex-wrap items-end gap-2">
@@ -153,7 +269,12 @@ export function ProposalPanel({
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  async function decide(proposal: OpenProposal, decision: string, reasonText?: string) {
+  async function decide(
+    proposal: OpenProposal,
+    decision: string,
+    reasonText?: string,
+    changes?: ProposalChanges,
+  ) {
     setPending(true);
     setNotice(null);
     try {
@@ -164,6 +285,7 @@ export function ProposalPanel({
           proposal_id: proposal.id,
           decision,
           ...(reasonText ? { reason_text: reasonText } : {}),
+          ...(changes ? { changes } : {}),
         }),
       });
       const result = await response.json();

@@ -5,6 +5,7 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 
+import { ProposalResources } from "@/components/monitor/ProposalCard";
 import { AttentionHeader, MapCorner } from "@/components/monitor/MapOverlays";
 import { FailedInbox, IntakeBacklog } from "@/components/monitor/FailedInbox";
 import { StaleBanner } from "@/components/monitor/MonitorHeader";
@@ -135,100 +136,102 @@ function Monitor() {
         demoState={demoState}
         onDemoState={(state) => void update({ data: state })}
       />
-      <main className="min-w-0 flex-1">
-        {snapshot.proposals.length > 0 && (
-          <section
-            aria-label="Open proposals"
-            className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-3"
-          >
-            <h2 className="font-semibold">Proposals ({snapshot.proposals.length})</h2>
-            {snapshot.proposals.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => focusRequest(p.requestId)}
-                className="rounded border border-border px-3 py-1 font-semibold hover:bg-accent"
-              >
-                {p.requestId} · {p.droneId} · attempt {p.attempt}
-              </button>
-            ))}
-          </section>
-        )}
-        <FailedInbox
-          inbox={snapshot.failedInbox}
-          requests={snapshot.requests}
-          stale={result.freshness.state === "stale"}
-          refresh={refresh}
-        />
-        <IntakeBacklog inbox={snapshot.inbox} />
-        {!selected ? (
-          <p className="p-4 text-muted-foreground">This snapshot holds no requests.</p>
-        ) : (
-          <>
+      <ProposalResources value={{ fleet: snapshot.fleet, spools: snapshot.spools }}>
+        <main className="min-w-0 flex-1">
+          {snapshot.proposals.length > 0 && (
             <section
-              id="map"
-              aria-label="Map"
-              className="flex h-[70dvh] scroll-mt-14 flex-col overflow-hidden border-b border-border bg-background lg:h-dvh lg:scroll-mt-0"
+              aria-label="Open proposals"
+              className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-3"
             >
-              <StaleBanner result={result} />
-              <AttentionHeader
-                snapshot={snapshot}
-                onSelect={focusRequest}
-                onShowClarifications={showClarifications}
-              >
-                <a
-                  href="#queue"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    scrollToSection("queue");
-                  }}
-                  className="hidden rounded-full border border-border px-3 py-1 text-sm font-semibold hover:bg-accent lg:block"
+              <h2 className="font-semibold">Proposals ({snapshot.proposals.length})</h2>
+              {snapshot.proposals.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => focusRequest(p.requestId)}
+                  className="rounded border border-border px-3 py-1 font-semibold hover:bg-accent"
                 >
-                  Queue & details ↓
-                </a>
-              </AttentionHeader>
-              <div className="relative min-h-0 flex-1">
-                <RequestGrid
-                  requests={snapshot.requests}
-                  flights={snapshot.flights}
-                  map={snapshot.map}
-                  selectedId={selected.id}
-                  onSelect={(id) => select(id, true)}
-                />
-                <MapCorner snapshot={snapshot} selected={selected} onSelect={focusRequest} />
-              </div>
+                  {p.requestId} · {p.droneId} · attempt {p.attempt}
+                </button>
+              ))}
             </section>
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-px bg-border lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
-              <RequestQueue
-                snapshot={snapshot}
-                selectedId={selected.id}
-                query={search.q}
-                statusFilter={statusFilter}
-                onQuery={(value) => void update({ q: value })}
-                onStatusFilter={(value) => void update({ status: value })}
-                onSelect={select}
-              />
-              <RequestDetails
+          )}
+          <FailedInbox
+            inbox={snapshot.failedInbox}
+            requests={snapshot.requests}
+            stale={result.freshness.state === "stale"}
+            refresh={refresh}
+          />
+          <IntakeBacklog inbox={snapshot.inbox} />
+          {!selected ? (
+            <p className="p-4 text-muted-foreground">This snapshot holds no requests.</p>
+          ) : (
+            <>
+              <section
+                id="map"
+                aria-label="Map"
+                className="flex h-[70dvh] scroll-mt-14 flex-col overflow-hidden border-b border-border bg-background lg:h-dvh lg:scroll-mt-0"
+              >
+                <StaleBanner result={result} />
+                <AttentionHeader
+                  snapshot={snapshot}
+                  onSelect={focusRequest}
+                  onShowClarifications={showClarifications}
+                >
+                  <a
+                    href="#queue"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      scrollToSection("queue");
+                    }}
+                    className="hidden rounded-full border border-border px-3 py-1 text-sm font-semibold hover:bg-accent lg:block"
+                  >
+                    Queue & details ↓
+                  </a>
+                </AttentionHeader>
+                <div className="relative min-h-0 flex-1">
+                  <RequestGrid
+                    requests={snapshot.requests}
+                    flights={snapshot.flights}
+                    map={snapshot.map}
+                    selectedId={selected.id}
+                    onSelect={(id) => select(id, true)}
+                  />
+                  <MapCorner snapshot={snapshot} selected={selected} onSelect={focusRequest} />
+                </div>
+              </section>
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-px bg-border lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
+                <RequestQueue
+                  snapshot={snapshot}
+                  selectedId={selected.id}
+                  query={search.q}
+                  statusFilter={statusFilter}
+                  onQuery={(value) => void update({ q: value })}
+                  onStatusFilter={(value) => void update({ status: value })}
+                  onSelect={select}
+                />
+                <RequestDetails
+                  snapshot={snapshot}
+                  request={selected}
+                  onOpenFlight={openFlight}
+                  stale={result.freshness.state === "stale"}
+                  refresh={refresh}
+                />
+              </div>
+              <RecordsTabs
                 snapshot={snapshot}
                 request={selected}
-                onOpenFlight={openFlight}
-                stale={result.freshness.state === "stale"}
-                refresh={refresh}
+                tab={tab}
+                openFlightId={search.flight}
+                onTab={(value) => void update({ tab: value })}
+                onToggleFlight={(id) =>
+                  void update((prev) => ({ flight: prev.flight === id ? "" : id }))
+                }
               />
-            </div>
-            <RecordsTabs
-              snapshot={snapshot}
-              request={selected}
-              tab={tab}
-              openFlightId={search.flight}
-              onTab={(value) => void update({ tab: value })}
-              onToggleFlight={(id) =>
-                void update((prev) => ({ flight: prev.flight === id ? "" : id }))
-              }
-            />
-          </>
-        )}
-      </main>
+            </>
+          )}
+        </main>
+      </ProposalResources>
     </div>
   );
 }

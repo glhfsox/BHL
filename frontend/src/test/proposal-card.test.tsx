@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ProposalPanel } from "@/components/monitor/ProposalCard";
+import { ProposalPanel, ProposalResources } from "@/components/monitor/ProposalCard";
 import { fixtureSnapshot } from "@/monitor/fixture";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -62,4 +62,68 @@ it("shows an already_decided conflict and refreshes", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("proposal_rejected via ide at 14:41");
   expect(refresh).toHaveBeenCalledOnce();
+});
+
+describe("Edit & approve", () => {
+  function setupEdit(response: Response) {
+    const fetcher = vi.fn().mockResolvedValue(response);
+    vi.stubGlobal("fetch", fetcher);
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ProposalResources value={{ fleet: fixtureSnapshot.fleet, spools: fixtureSnapshot.spools }}>
+        <ProposalPanel proposals={[proposal]} refresh={refresh} stale={false} />
+      </ProposalResources>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit & approve" }));
+    return { fetcher, refresh };
+  }
+  const sentBody = (fetcher: ReturnType<typeof vi.fn>) =>
+    JSON.parse((fetcher.mock.calls[0]?.[1] as { body: string }).body);
+  const [first = "", second = ""] = Object.keys(proposal.items);
+
+  it("offers only ready drones and spools in stock, plus the proposal's own", () => {
+    setupEdit(Response.json({ ok: true }));
+    const values = (label: string) =>
+      Array.from(screen.getByLabelText(label).querySelectorAll("option")).map((o) => o.value);
+    expect(values("Drone")).toEqual(["D-1", "D-2"]);
+    expect(values("Spool")).toEqual(["fiber-10", "fiber-15"]);
+  });
+
+  it("sends only the changed keys and drops zero quantities", async () => {
+    const { fetcher, refresh } = setupEdit(Response.json({ ok: true, flight_id: "F-8" }));
+    fireEvent.change(screen.getByLabelText("Drone"), { target: { value: "D-2" } });
+    fireEvent.change(screen.getByLabelText(new RegExp(first)), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve with changes" }));
+    expect(await screen.findByText("Approved · flight F-8")).toBeVisible();
+    expect(sentBody(fetcher)).toEqual({
+      proposal_id: proposal.id,
+      decision: "approve",
+      changes: { drone_id: "D-2", items: { [second]: proposal.items[second] } },
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("sends no changes when nothing differs", async () => {
+    const { fetcher } = setupEdit(Response.json({ ok: true, flight_id: "F-9" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve with changes" }));
+    await screen.findByText("Approved · flight F-9");
+    expect(sentBody(fetcher)).toEqual({ proposal_id: proposal.id, decision: "approve" });
+  });
+
+  it("shows a store refusal inline", async () => {
+    setupEdit(
+      Response.json({ error: "drone_not_ready", message: "D-2 is maintenance" }, { status: 409 }),
+    );
+    fireEvent.change(screen.getByLabelText("Drone"), { target: { value: "D-2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve with changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("D-2 is maintenance");
+  });
+
+  it("blocks an empty load", () => {
+    setupEdit(Response.json({ ok: true }));
+    for (const sku of Object.keys(proposal.items)) {
+      fireEvent.change(screen.getByLabelText(new RegExp(sku)), { target: { value: "0" } });
+    }
+    expect(screen.getByRole("button", { name: "Approve with changes" })).toBeDisabled();
+  });
 });
