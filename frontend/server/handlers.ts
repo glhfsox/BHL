@@ -116,7 +116,7 @@ export function toStoreRecover(text: string): string {
   return JSON.stringify(out);
 }
 
-/** recover-inbox replies {requestId} or {error}: stale inbox row or repeat target is 409, unknown_inbox 404, the rest 422 (as ELEOS). */
+/** recover-inbox replies {requestId} or {error}: stale inbox row or repeat target is 409, unknown_inbox 404, the rest 422. */
 export function recoverStatus(reply: StoreReply & { requestId?: string }): number {
   if (reply.requestId) return 200;
   if (reply.error === "inbox_not_failed" || reply.error === "request_unavailable") return 409;

@@ -2,8 +2,8 @@ import { existsSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** frontend/operator/server -> repo root. */
-export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+/** frontend/server -> repo root. */
+export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 /** `BHL_DB_PATH`, else `data/var/bhl.db`; a relative path is taken from the repo root. */
 export function resolveDbPath(): string {
