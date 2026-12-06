@@ -15,7 +15,7 @@ Fiber drones cannot be jammed, but each flight uses up a spool of fixed length, 
 1. **Heard:** a text message arrives in the inbox (voice comes later).
 2. **Understood:** the model turns it into a request. If it cannot, it asks and does not guess.
 3. **Rated:** a tool sets the urgency and names the rule it used.
-4. **Planned:** the model picks the request, the drone and the spool; tools give it the load that fits (the most urgent items first) and the weight, battery and fiber checks. If not everything fits, it proposes a part.
+4. **Planned:** the model picks the request and the drone; code gives it the spool and the load that fits (the most urgent items first) with the weight, battery and fiber checks. If not everything fits, it proposes a part.
 5. **Approved or rejected:** the operator decides in the IDE. A rejection goes back to the model with its reason, and it proposes something else, three attempts at most.
 6. **Done:** the flight ends as `delivered`, `lost` or `returned`, and the state is counted again.
 7. **Recorded:** every step is an event in the log.
@@ -116,7 +116,7 @@ message generator ──► inbox
 ### Rules that hold everywhere
 
 - **The model does not set numbers.** Urgency scores and flight checks come from tools written in plain code, so the same state always gives the same score and the same check results.
-- **The model makes the plan.** It picks the request, the drone and the spool from what the tools return. How much of a request fits a drone is a number, so a tool computes that load (the most urgent items first, items of one level in turn) and the model may change it for the operator's reasons. No code picks the flight in its place and no code vetoes its proposal: the operator does.
+- **The model makes the plan.** It picks the request and the drone. Which spool reaches and how much of a request fits are numbers, so code computes them for every request (the lightest spool that passes the checks; the most urgent items first, items of one level in turn) and the model may change the load for the operator's reasons. No code picks the request or the drone in its place and no code vetoes its proposal: the operator does.
 - **Every extracted field carries a quote** from the message. No quote, no field.
 - **State is counted from events.** Per item: `requested`, `delivered`, `in_flight`. Confirmed need = requested − delivered. Planned need = confirmed need − in flight.
 - **State lives in SQLite, not in the chat.** Each proposal is rebuilt from the database.
@@ -284,7 +284,7 @@ Thresholds marked "target" are proposals to confirm after the first measurement.
 
 **Later:** see section 10.
 
-**Not doing:** Redis, cloud deployment, a plugin framework, routes with several stops, other carriers in code, letting the model set scores, picking the flight or vetoing proposals in code, working without the model.
+**Not doing:** Redis, cloud deployment, a plugin framework, routes with several stops, other carriers in code, letting the model set scores, picking the request and the drone or vetoing proposals in code, working without the model.
 
 ## 9. Assumptions and risks
 
@@ -293,6 +293,7 @@ Thresholds marked "target" are proposals to confirm after the first measurement.
 - Drone and spool numbers (payload, range, weight) are our assumptions, marked as such in the data.
 - The model composes the proposal and no code vetoes it, so a proposal can break a limit. Such a proposal goes back to the model once; if it proposes again, the card shows that check as failed, and the operator's decision is the only gate.
 - Without Ollama the agents do nothing: no request is parsed and no delivery is proposed.
+- Open (06-12): intake takes about 11 s per message on the demo laptop, the longest part of a request's path (#80). `/next` takes about 4 s with a short queue and grows with it (9 s with 10 requests); past about 15 queued requests the snapshot does not fit the model's window and `/next` fails. The operator has no way to answer a `needs_clarification` request (#72). The dashboard map draws no request: it expects grid 38–45 × 03–08, the store holds km from the post.
 - Ollama inside Docker on macOS probably runs without the GPU and much slower. Check before the demo; a native install is the safe choice for the demo laptop.
 - An offline dashboard map needs an offline base layer or a plain grid.
 - Several processes write to one SQLite file. We rely on WAL mode; not tested under load.
