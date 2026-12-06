@@ -18,6 +18,8 @@ ELEOS is a local decision-support prototype for relief supply requests. This cut
 
 ## Playwright capture sheet
 
+> This sheet was written for the first dashboard, removed in #92: the console in `frontend/` has no `BHL_DASHBOARD_SOURCE`, no `?req=` / `?tab=` / `?data=` query strings and no **Stale** button. The capture that works on the current code is the staged exercise in [capture/README.md](capture/README.md).
+
 In a dedicated PowerShell window, start the main frontend with a pinned data source. Use `http://127.0.0.1:5189` as the base URL for each take.
 
 ```powershell

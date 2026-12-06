@@ -8,6 +8,7 @@
 {"id":"operator_ide","kind":"external","purpose":"JetBrains IDE chat where the operator runs commands and approves or rejects proposals"}
 {"id":"operator_ui","kind":"external","purpose":"Second operator UI, built outside this repo: shows the open proposals and sends the operator's decisions on them"}
 {"id":"dashboard","kind":"service","area":"frontend","in":["state"],"purpose":"Read-only page: map of requests, queue with states, flights and audit log"}
+{"id":"launcher","kind":"script","files":["run.py"],"purpose":"One command for Windows, Linux and macOS: creates the store if missing and starts the model server and every local process"}
 
 {"from":"message_generator","to":"sqlite_store","data":"radio messages"}
 {"from":"knowledge_base","to":"sqlite_store","data":"rule sections"}

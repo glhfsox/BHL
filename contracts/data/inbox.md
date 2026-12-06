@@ -1,6 +1,6 @@
 # Contract: `inbox` (raw messages) — DRAFT
 
-> **Status: draft, not final.** Owner: spdsslg (`data/`). Columns may still change; open points are listed at the end.
+> **Status: draft, not final.** Owner: spdsslg (`data/`). Columns may still change; what was settled is listed at the end.
 > The store schema (requests, stock, fleet, flights, events) is SviatoslavShpylovyi's and lives in [store.md](store.md).
 > The knowledge base and item catalog are in [knowledge-base.md](knowledge-base.md).
 
@@ -22,8 +22,8 @@ Writes use `BEGIN IMMEDIATE` and keep transactions short.
 |---|---|
 | Message generator (spdsslg) | inserts rows with `status = 'pending'`: `python3 data/generator/gen.py live` or `burst N` ([labelled-messages.md](labelled-messages.md)) |
 | Voice input (later) | inserts rows the same way |
-| Intake processor (oshuptar) | reads `pending` rows in `id` order; sets `done` in the **same transaction** that writes the request (#35); on failure increments `attempts` and stores `error` |
-| Dashboard | reads and sends operator recovery of failed rows through the store |
+| Intake processor (oshuptar) | reads `pending` rows in `id` order, a row that already used model time after the rows not tried yet; sets `done` in the **same transaction** that writes the request (#35); on failure increments `attempts` and stores `error` |
+| Operator console (ELEOS, `frontend/`) | reads and sends operator recovery of failed rows through the store |
 
 ## Table
 
@@ -44,7 +44,7 @@ CREATE TABLE inbox (
 CREATE INDEX inbox_status ON inbox (status, id);
 ```
 
-Status flow: `pending → done`, or `pending → failed` after the intake gives up. When Ollama is down the row stays `pending` and is retried (#35).
+Status flow: `pending → done`, or `pending → failed` after the intake gives up. When Ollama is down the row stays `pending` and is retried (#35); once Ollama has refused for `INTAKE_MAX_WAIT_S` (default 90 s), every pending row becomes `failed`, for manual entry (`ai/intake/loop.py`).
 
 Operator recovery (#55) uses the [store recovery command](store.md#recover-a-failed-inbox-message).
 It changes `failed → done` in the same transaction as the request write and keeps the original text, attempts, and intake error.
