@@ -1,7 +1,12 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { agent } from "../lib/api";
+import { replyText } from "./AgentPanel";
 import { inFlightText, quantity, stillNeededText } from "../lib/queue";
+import type { Snapshot } from "../lib/api";
 import type { Request } from "../lib/types";
+import { ProposalCard } from "./ProposalCard";
+import { RequestEdit } from "./RequestEdit";
 import { FlightReport } from "./FlightReport";
 import { Glyph, HeldTag, STATE_LABEL } from "./Glyph";
 
@@ -26,9 +31,44 @@ function statusNote(r: Request): string {
   return "Waiting for a flight.";
 }
 
-export function Details({ request: r, rank, onClose }: { request: Request; rank?: number; onClose: () => void }) {
+export function Details({
+  request: r,
+  rank,
+  snapshot,
+  requests,
+  stale,
+  onDone,
+  onClose,
+}: {
+  request: Request;
+  rank?: number;
+  snapshot: Snapshot;
+  requests: Request[];
+  stale: boolean;
+  onDone: () => void;
+  onClose: () => void;
+}) {
+  const proposals = snapshot.proposals.filter((p) => p.requestId === r.id);
   const [flightId, setFlightId] = useState<string>();
   const flight = r.flights.find((f) => f.id === flightId);
+  const demo = snapshot.source === "demo";
+  const [holdOpen, setHoldOpen] = useState(false);
+  const [holdReason, setHoldReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string }>();
+  const run = async (cmd: Parameters<typeof agent>[0]) => {
+    setBusy(true);
+    setMsg(undefined);
+    const res = await agent(cmd);
+    setMsg(replyText(res));
+    setBusy(false);
+    if (res.ok) {
+      setHoldOpen(false);
+      setHoldReason("");
+      onDone();
+    }
+  };
+  const off = stale || demo || busy;
   const head = (
     <div className="d-head">
       <h2>{flight ? "Flight report" : "Details"}</h2>
@@ -39,7 +79,7 @@ export function Details({ request: r, rank, onClose }: { request: Request; rank?
     return (
       <aside className="details" aria-label="Details">
         {head}
-        <FlightReport flight={flight} request={r} onBack={() => setFlightId(undefined)} />
+        <FlightReport flight={flight} request={r} onBack={() => setFlightId(undefined)} stale={stale} demo={snapshot.source === "demo"} onDone={onDone} />
       </aside>
     );
   }
@@ -57,17 +97,39 @@ export function Details({ request: r, rank, onClose }: { request: Request; rank?
         {rank !== undefined && <div className="muted">#{rank} in the queue</div>}
       </div>
 
-      {r.proposal && (
+      {proposals.map((p) => (
+        <ProposalCard key={p.id} proposal={p} catalog={snapshot.catalog} drones={snapshot.drones} spoolTypes={snapshot.spoolTypes} stale={stale} onDone={onDone} />
+      ))}
+      {snapshot.source === "demo" && proposals.length === 0 && r.proposal && (
         <div className="d-section">
           <h3>Agent proposal</h3>
           <div>Send <b>{r.proposal}</b></div>
           <div className="muted">All 7 checks pass · weight, battery, fiber, stock, need, drone, request</div>
-          <div className="d-actions">
-            <button type="button" className="primary">Approve</button>
-            <button type="button" className="secondary">Reject…</button>
-          </div>
         </div>
       )}
+
+      {r.state !== "closed" && (
+        <div className="d-section">
+          {r.held ? (
+            <button type="button" className="secondary" disabled={off} onClick={() => run({ command: "release", request_id: r.id })}>Release</button>
+          ) : (
+            <>
+              <button type="button" className="secondary" disabled={off} onClick={() => setHoldOpen(!holdOpen)}>Hold…</button>
+              {holdOpen && (
+                <div className="ap-form">
+                  <label>Reason
+                    <input value={holdReason} onChange={(e) => setHoldReason(e.target.value)} />
+                  </label>
+                  <button type="button" className="primary" disabled={off || !holdReason.trim()} onClick={() => run({ command: "hold", request_id: r.id, reason_text: holdReason.trim() })}>Hold request</button>
+                </div>
+              )}
+            </>
+          )}
+          {msg && <p className={msg.ok ? "ap-info" : "ap-error"} role={msg.ok ? "status" : "alert"}>{msg.text}</p>}
+        </div>
+      )}
+
+      <RequestEdit request={r} requests={requests} catalog={snapshot.catalog} disabled={stale || snapshot.source === "demo"} onDone={onDone} />
 
       <div className="d-section">
         <h3>Delivery status</h3>

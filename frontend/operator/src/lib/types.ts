@@ -10,7 +10,8 @@ export interface Place {
 }
 
 export interface Need {
-  item: string;
+  item: string; // display name
+  sku?: string; // store sku (from the store; absent in demo data)
   unit?: "L";
   requested: number;
   delivered: number;

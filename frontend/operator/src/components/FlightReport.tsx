@@ -1,4 +1,9 @@
+import { useState } from "react";
+import { agent } from "../lib/api";
 import type { FlightCard, Request } from "../lib/types";
+import { replyText } from "./AgentPanel";
+
+const CAUSES = ["fiber_break", "shot_down", "battery", "other"];
 
 const LOSS_LIMIT = 2; // data/kb/operations.md, loss_limit
 
@@ -17,7 +22,36 @@ function outcome(f: FlightCard): string {
   }
 }
 
-export function FlightReport({ flight: f, request: r, onBack }: { flight: FlightCard; request: Request; onBack: () => void }) {
+export function FlightReport({
+  flight: f,
+  request: r,
+  onBack,
+  stale = false,
+  demo = false,
+  onDone = () => {},
+}: {
+  flight: FlightCard;
+  request: Request;
+  onBack: () => void;
+  stale?: boolean;
+  demo?: boolean;
+  onDone?: () => void;
+}) {
+  const [lostOpen, setLostOpen] = useState(false);
+  const [cause, setCause] = useState(CAUSES[0]);
+  const [other, setOther] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string }>();
+  const off = stale || demo || busy;
+  const send = async (outcome: "delivered" | "lost" | "returned", c?: string) => {
+    setBusy(true);
+    setMsg(undefined);
+    const res = await agent({ command: "outcome", flight_id: f.id, outcome, ...(c ? { cause: c } : {}) });
+    setMsg(replyText(res));
+    setBusy(false);
+    if (res.ok) onDone();
+  };
+  const lostCause = cause === "other" ? other.trim() : cause;
   const losses = r.flights.filter((x) => x.status === "Lost").length;
   return (
     <>
@@ -28,16 +62,32 @@ export function FlightReport({ flight: f, request: r, onBack }: { flight: Flight
         {f.reportedBy && <div className="muted">Reported by the {f.reportedBy}</div>}
       </div>
 
-      {f.status === "Overdue" && (
+      {(f.status === "Overdue" || f.status === "In flight") && (
         <div className="d-section">
           <h3>Report the outcome</h3>
-          <p className="muted">The flight took longer than twice its expected time. Confirm what happened.</p>
+          <p className="muted">{f.status === "Overdue" ? "The flight took longer than twice its expected time. Confirm what happened." : "Report it only when you know the outcome."}</p>
           <div className="d-actions">
-            <button type="button" className="secondary" disabled>Delivered</button>
-            <button type="button" className="secondary" disabled>Lost…</button>
-            <button type="button" className="secondary" disabled>Returned</button>
+            <button type="button" className="secondary" disabled={off} onClick={() => send("delivered")}>Delivered</button>
+            <button type="button" className="secondary" disabled={off} onClick={() => setLostOpen(!lostOpen)}>Lost…</button>
+            <button type="button" className="secondary" disabled={off} onClick={() => send("returned")}>Returned</button>
           </div>
-          <p className="small muted">Not connected yet: will go through agent.cli (#78), the same path as /outcome in the IDE chat.</p>
+          {lostOpen && (
+            <div className="ap-form">
+              <label>Cause
+                <select value={cause} onChange={(e) => setCause(e.target.value)}>
+                  {CAUSES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </label>
+              {cause === "other" && (
+                <label>Cause text
+                  <input value={other} onChange={(e) => setOther(e.target.value)} />
+                </label>
+              )}
+              <button type="button" className="primary" disabled={off || !lostCause} onClick={() => send("lost", lostCause)}>Report lost</button>
+            </div>
+          )}
+          {(stale || demo) && <p className="small muted">{demo ? "Demo data: not connected." : "Stale: reconnecting."}</p>}
+          {msg && <p className={msg.ok ? "ap-info" : "ap-error"} role={msg.ok ? "status" : "alert"}>{msg.text}</p>}
         </div>
       )}
 
