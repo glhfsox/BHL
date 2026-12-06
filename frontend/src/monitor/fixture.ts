@@ -534,4 +534,5 @@ export const fixtureSnapshot: Snapshot = {
   audit: chain(rawEvents),
   map,
   inbox,
+  proposals: [],
 };

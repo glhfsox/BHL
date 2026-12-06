@@ -556,6 +556,7 @@ export function readSnapshot(db: DatabaseSync): Snapshot {
     audit: readAudit(db),
     map: readMap(db),
     inbox: readInbox(db),
+    proposals: [],
     ...(failedMessages.length
       ? {
           failedInbox: {
@@ -598,6 +599,7 @@ export function createSqliteSource(path: string = resolveDbPath()): SnapshotSour
             audit: [],
             map: { post: { xKm: 0, yKm: 0 }, landmarks: [] },
             inbox: { pendingCount: 0, failedCount: 0, pending: [], failed: [] },
+            proposals: [],
           },
           freshness: {
             state: "stale",
