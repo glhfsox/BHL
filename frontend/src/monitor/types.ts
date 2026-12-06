@@ -145,6 +145,34 @@ export interface InboxBacklog {
 
 export const INBOX_ROW_LIMIT = 50;
 
+/** One row of a proposal's seven checks, in the contract's order (contracts/ai/events.md). */
+export interface ProposalCheck {
+  check: string;
+  ok: boolean;
+  /** Short human text, e.g. "2.38 / 3.0 kg", "D-1 ready", "short: tourniquet 2". */
+  detail: string;
+}
+
+/** An open proposal_made event: no later event of its round yet (contracts/ai/events.md#from-a-ui-71). */
+export interface OpenProposal {
+  /** events.id of proposal_made: the proposal_id for `store decide`. */
+  id: number;
+  requestId: string;
+  at: string;
+  roundId: string;
+  attempt: number;
+  droneId: string;
+  spoolTypeId: string;
+  /** sku -> quantity loaded. */
+  items: Record<string, number>;
+  scoreTotal: number | null;
+  distanceKm: number;
+  cargoKg: number;
+  checks: ProposalCheck[];
+  /** The card text exactly as the IDE chat shows it, null when absent. */
+  card: string | null;
+}
+
 export interface Snapshot {
   takenAt: string;
   requests: ResupplyRequest[];
@@ -152,6 +180,8 @@ export interface Snapshot {
   audit: AuditEvent[];
   map: MapFrame;
   inbox: InboxBacklog;
+  /** Open agent proposals, oldest first. */
+  proposals: OpenProposal[];
   failedInbox?: {
     messages: { id: number; text: string; error: string | null; receivedAt: string }[];
     catalog: ItemDef[];

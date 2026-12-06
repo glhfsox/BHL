@@ -1,39 +1,10 @@
-import { execFile } from "node:child_process";
-import { resolve } from "node:path";
-
-import { dbFileExists, repoRoot, resolveDbPath } from "./sqlite-source";
+import { dbFileExists, resolveDbPath } from "./sqlite-source";
+import { runStoreCli } from "./store-cli.server";
 
 interface StoreReply {
   requestId?: string;
   error?: string;
   message?: string;
-}
-
-function runStore(payload: string, dbPath: string): Promise<StoreReply> {
-  return new Promise((resolveReply, reject) => {
-    const child = execFile(
-      process.platform === "win32" ? "python" : "python3",
-      ["-m", "store", "recover-inbox"],
-      {
-        cwd: resolve(repoRoot(), "data/store"),
-        env: { ...process.env, BHL_DB_PATH: dbPath, PYTHONUTF8: "1" },
-        timeout: 10_000,
-      },
-      (error, stdout) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        try {
-          resolveReply(JSON.parse(stdout) as StoreReply);
-        } catch (parseError) {
-          reject(parseError);
-        }
-      },
-    );
-    child.stdin?.on("error", reject);
-    child.stdin?.end(payload, "utf8");
-  });
 }
 
 export async function recoverInbox(request: Request, url: URL): Promise<Response> {
@@ -54,7 +25,7 @@ export async function recoverInbox(request: Request, url: URL): Promise<Response
     return Response.json({ error: "store_unavailable" }, { status: 503 });
   }
   try {
-    const result = await runStore(await request.text(), dbPath);
+    const result = await runStoreCli<StoreReply>("recover-inbox", await request.text(), dbPath);
     if (result.requestId) return Response.json(result);
     if (result.error === "inbox_not_failed" || result.error === "request_unavailable") {
       return Response.json(result, { status: 409 });

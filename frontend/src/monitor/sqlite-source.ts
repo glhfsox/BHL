@@ -18,6 +18,8 @@ import type {
   ItemNeed,
   Landmark,
   MapFrame,
+  OpenProposal,
+  ProposalCheck,
   RequestLocation,
   RequestMessage,
   RequestStatus,
@@ -493,6 +495,79 @@ function readAudit(db: DatabaseSync): AuditEvent[] {
   });
 }
 
+// --- open proposals ------------------------------------------------------------------
+
+type Obj = Record<string, unknown>;
+const obj = (v: unknown): Obj =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {};
+
+/** "sku n, sku n" from a {sku: n} map. */
+const pairs = (v: unknown): string =>
+  Object.entries(obj(v))
+    .map(([k, n]) => `${k} ${String(n)}`)
+    .join(", ");
+
+function checkDetail(c: Obj): string {
+  switch (c.check) {
+    case "weight":
+    case "battery":
+    case "fiber":
+      return `${String(c.used ?? "?")} / ${String(c.limit ?? "?")} ${String(c.unit ?? "")}`.trim();
+    case "stock": {
+      const short = pairs(c.short);
+      return short ? `short: ${short}` : "ok";
+    }
+    case "need": {
+      const over = pairs(c.over);
+      return over ? `over: ${over}` : "ok";
+    }
+    case "drone":
+      return String(c.status ?? "unknown");
+    case "request":
+      return `${String(c.state ?? "unknown")}${c.held ? " · held" : ""}`;
+    default:
+      return c.ok ? "ok" : "failed";
+  }
+}
+
+/** proposal_made events with no later event in their round (contracts/ai/events.md#from-a-ui-71). */
+export function readOpenProposals(db: DatabaseSync): OpenProposal[] {
+  const rows = tryAll(
+    db,
+    `SELECT e.id, e.request_id, e.at, e.payload FROM events e
+     WHERE e.type = 'proposal_made' AND NOT EXISTS (
+       SELECT 1 FROM events n WHERE n.id > e.id
+          AND json_extract(n.payload, '$.round_id') = json_extract(e.payload, '$.round_id'))
+     ORDER BY e.id`,
+  );
+  return rows.map((e): OpenProposal => {
+    const p = parseJson(e.payload);
+    const proposal = obj(p.proposal);
+    const score = obj(p.score);
+    const checks: ProposalCheck[] = (Array.isArray(p.checks) ? p.checks : []).map((raw) => {
+      const c = obj(raw);
+      return { check: String(c.check ?? ""), ok: c.ok === true, detail: checkDetail(c) };
+    });
+    const items: Record<string, number> = {};
+    for (const [sku, q] of Object.entries(obj(proposal.items))) items[sku] = Number(q);
+    return {
+      id: Number(e.id),
+      requestId: str(e.request_id) ?? str(proposal.request_id) ?? "",
+      at: iso(e.at),
+      roundId: String(p.round_id ?? ""),
+      attempt: Number(p.attempt ?? 1),
+      droneId: String(proposal.drone_id ?? ""),
+      spoolTypeId: String(proposal.spool_type_id ?? ""),
+      items,
+      scoreTotal: num(score.total),
+      distanceKm: Number(p.distance_km ?? 0),
+      cargoKg: Number(p.cargo_kg ?? 0),
+      checks,
+      card: str(p.card),
+    };
+  });
+}
+
 // --- public API ----------------------------------------------------------------------
 
 function readMap(db: DatabaseSync): MapFrame {
@@ -556,6 +631,7 @@ export function readSnapshot(db: DatabaseSync): Snapshot {
     audit: readAudit(db),
     map: readMap(db),
     inbox: readInbox(db),
+    proposals: readOpenProposals(db),
     ...(failedMessages.length
       ? {
           failedInbox: {
@@ -598,6 +674,7 @@ export function createSqliteSource(path: string = resolveDbPath()): SnapshotSour
             audit: [],
             map: { post: { xKm: 0, yKm: 0 }, landmarks: [] },
             inbox: { pendingCount: 0, failedCount: 0, pending: [], failed: [] },
+            proposals: [],
           },
           freshness: {
             state: "stale",
