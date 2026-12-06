@@ -66,7 +66,7 @@ On the same 20 core messages the baseline got 16/20 (30 s average); `no_schema` 
 | | after | 42/42 | 0 | 0 | – | – | 86 |
 | train 42 | after | 40/42 | 0 | 0 | – | – | 89 |
 
-The train set was not run before the change.
+The train set was not run before the change. On the merged code (dev `f2beacd`) the held-out set gave the same 17/18 at 4.5 s on average, 6.6 s at most. `/next` on that code, one attempt on a queue of 1, 10, 18, 30, 50 requests: 3.1, 7.3, 8.4, 10.4, 14.3 s.
 
 **The misses left (3 of 102).**
 - m028, m056: "send more liters of water", "need more dressings" (no number). The model says `add`, the label says `set`. The item is unclear either way and gets a question; `merge.py` expects `add` here ("How many more water?"), the generator's label does not. To settle between intake and the generator.
