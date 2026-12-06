@@ -41,11 +41,11 @@ The console reads the store through its own local API (`server/`, a Vite plugin:
 
 ### 3. Actions with no button yet
 - [x] Edit / merge / cancel a request (#84): `RequestEdit.tsx`.
-- [x] Ask for proposals (`ai/run-cli.sh next`, same as `/next`): a button near the queue, then show the proposal on its request.
+- Ask for proposals: no button on the page (removed). Proposals come from `/next` in the IDE chat or `ai/run-cli.sh next`; the open one shows on its request with Approve / Reject (`/api/agent` still accepts `next`).
 - [x] Release a held request (`ai/run-cli.sh release R-08`) and Hold (#82).
 - [x] Split + approve the clear part of a `needs_clarification` request (#40): `decide` with `approve` does it when the card showed `needs_clarification`.
 - [x] Answer a clarification (place or quantity) from the UI (#72): Edit request (`store.edit_request`, #84).
-- [x] Drone status ready / unavailable (`ai/run-cli.sh drone …`): no drone list on the page yet.
+- Drone status ready / unavailable: no drone block on the page (removed); use `/drone` or `ai/run-cli.sh drone …`.
 
 ### 4. Missing views
 - [ ] Closed requests (today) are not listed; only R-11 shows on the map.

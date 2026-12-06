@@ -1,6 +1,4 @@
 import { useMemo, useState } from "react";
-import { AgentPanel } from "./components/AgentPanel";
-import { Drones } from "./components/Drones";
 import { Details } from "./components/Details";
 import { MapView } from "./components/MapView";
 import { Messages } from "./components/Messages";
@@ -70,8 +68,6 @@ export function App({ requests: override }: { requests?: Request[] }) {
           {selected && <Details key={selected.id} request={selected} rank={rankOf(selected.id)} snapshot={snapshot} requests={requests} stale={stale} onDone={refresh} onClose={() => setSelectedId(undefined)} />}
         </section>
 
-        <AgentPanel snapshot={snapshot} stale={stale} onSelect={select} onDone={refresh} />
-        <Drones drones={snapshot.drones} stale={stale} demo={snapshot.source === "demo"} onDone={refresh} />
         <Queue ranked={ranked} filter={filter} onFilter={setFilter} selectedId={selectedId} onSelect={select} />
         <Messages summary={INBOX_SUMMARY} messages={snapshot.inbox} onSelect={select} failedInbox={snapshot.failedInbox} requests={requests} catalog={snapshot.catalog} stale={stale} demo={snapshot.source === "demo"} onDone={refresh} />
       </main>

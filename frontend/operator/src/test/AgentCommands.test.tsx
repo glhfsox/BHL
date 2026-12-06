@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentPanel } from "../components/AgentPanel";
 import { FlightReport } from "../components/FlightReport";
 import { Details } from "../components/Details";
 import { REQUESTS } from "../lib/demo";
+import { replyText } from "../lib/api";
 import type { Snapshot } from "../lib/api";
 
 afterEach(() => {
@@ -12,8 +12,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function snap(running: boolean, source: "store" | "demo" = "store"): Snapshot {
-  return { source, takenAt: "", requests: [], proposals: [], inbox: [], catalog: [], drones: [], spoolTypes: [], failedInbox: [], agent: { roundRunning: running, lastOutput: ["line one"] } };
+function snap(source: "store" | "demo" = "store"): Snapshot {
+  return { source, takenAt: "", requests: [], proposals: [], inbox: [], catalog: [], drones: [], spoolTypes: [], failedInbox: [], agent: { roundRunning: false, lastOutput: [] } };
 }
 function mockFetch(reply: unknown) {
   const f = vi.fn().mockResolvedValue({ json: async () => reply });
@@ -21,33 +21,6 @@ function mockFetch(reply: unknown) {
   return f;
 }
 const body = (f: ReturnType<typeof vi.fn>) => JSON.parse(f.mock.calls[0][1].body);
-
-describe("AgentPanel", () => {
-  it("posts next", async () => {
-    const f = mockFetch({ ok: true, text: "started" });
-    const onDone = vi.fn();
-    render(<AgentPanel snapshot={snap(false)} stale={false} onSelect={() => {}} onDone={onDone} />);
-    fireEvent.click(screen.getByRole("button", { name: "Ask agent for proposals" }));
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(f.mock.calls[0][0]).toBe("/api/agent");
-    expect(body(f)).toEqual({ command: "next" });
-  });
-
-  it("is disabled while a round runs and shows the log", () => {
-    render(<AgentPanel snapshot={snap(true)} stale={false} onSelect={() => {}} onDone={() => {}} />);
-    expect((screen.getByRole("button", { name: "Ask agent for proposals" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/Round running/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Agent log/ }));
-    expect(screen.getByText("line one")).toBeTruthy();
-  });
-
-  it("shows an agent error", async () => {
-    mockFetch({ ok: false, error: "agent_unavailable" });
-    render(<AgentPanel snapshot={snap(false)} stale={false} onSelect={() => {}} onDone={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Ask agent for proposals" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/not available/);
-  });
-});
 
 describe("outcome and hold", () => {
   const flight = REQUESTS.flatMap((r) => r.flights.map((f) => ({ r, f }))).find((x) => x.f.status === "Overdue" || x.f.status === "In flight")!;
@@ -74,7 +47,7 @@ describe("outcome and hold", () => {
   it("hold requires a reason", async () => {
     const f = mockFetch({ ok: true });
     const r = REQUESTS.find((x) => x.state !== "closed" && !x.held)!;
-    render(<Details request={r} snapshot={snap(false)} requests={REQUESTS} stale={false} onDone={() => {}} onClose={() => {}} />);
+    render(<Details request={r} snapshot={snap()} requests={REQUESTS} stale={false} onDone={() => {}} onClose={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Hold…" }));
     const go = screen.getByRole("button", { name: "Hold request" }) as HTMLButtonElement;
     expect(go.disabled).toBe(true);
@@ -83,5 +56,12 @@ describe("outcome and hold", () => {
     fireEvent.click(go);
     await waitFor(() => expect(f).toHaveBeenCalled());
     expect(body(f)).toEqual({ command: "hold", request_id: r.id, reason_text: "wrong place" });
+  });
+});
+
+describe("replyText", () => {
+  it("names an agent error", () => {
+    expect(replyText({ ok: false, error: "agent_unavailable" }).text).toMatch(/not available/);
+    expect(replyText({ ok: true }).text).toBe("Done.");
   });
 });

@@ -172,3 +172,15 @@ export async function fetchSnapshot(): Promise<Snapshot> {
   if (!res.ok) throw new Error(`snapshot ${res.status}`);
   return (await res.json()) as Snapshot;
 }
+
+export const AGENT_ERRORS: Record<string, string> = {
+  round_running: "A round is already running.",
+  agent_unavailable: "The agent is not available (is ai/run-cli.sh installed and Ollama running?).",
+};
+
+/** The line shown after an agent command (outcome, hold, release). */
+export function replyText(r: { ok?: boolean; text?: string; error?: string; message?: string }): { ok: boolean; text: string } {
+  if (r.ok) return { ok: true, text: r.text ?? "Done." };
+  const base = r.error ? (AGENT_ERRORS[r.error] ?? r.error) : "failed";
+  return { ok: false, text: r.message ? `${base} ${r.message}` : base };
+}

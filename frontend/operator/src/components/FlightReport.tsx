@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { agent } from "../lib/api";
+import { agent, replyText } from "../lib/api";
 import type { FlightCard, Request } from "../lib/types";
-import { replyText } from "./AgentPanel";
 
 const CAUSES = ["fiber_break", "shot_down", "battery", "other"];
 
