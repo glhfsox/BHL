@@ -2,7 +2,7 @@
 
 import pytest
 
-from agent.numbers import KBError, flight_checks, score
+from agent.numbers import KBError, fit_load, flight_checks, score
 
 
 def num(value: float, ref: str = "kb/x.md#y") -> dict:
@@ -109,3 +109,26 @@ def test_a_load_exactly_at_the_limit_fits() -> None:
 def test_a_quantity_below_one_is_an_error() -> None:
     with pytest.raises(ValueError, match="positive"):
         checks({"tourniquet": 0})
+
+
+def item(sku: str, points: int, kg: float, need: int) -> dict:
+    return {"sku": sku, "points": points, "unit_weight_kg": kg, "still_needed": need}
+
+
+BANDAGES, WATER_4 = item("bandage", 100, 0.1, 10), item("water_l", 30, 1.0, 4)
+
+
+@pytest.mark.parametrize(
+    ("items", "room", "stock", "load"),
+    [
+        ([WATER_4, BANDAGES], 2.5, {}, {"bandage": 10, "water_l": 1}),  # the most points first, then what still fits
+        ([item("water_l", 30, 1.0, 8)], 2.5, {}, {"water_l": 2}),
+        # one level: a unit each in turn, the lighter first, until neither fits
+        ([item("bandage", 100, 0.1, 20), item("tourniquet", 100, 0.08, 20)], 2.5, {}, {"tourniquet": 15, "bandage": 13}),
+        ([WATER_4, BANDAGES], 2.5, {"bandage": 5}, {"bandage": 5, "water_l": 2}),  # no more than is on hand
+        ([item("bandage", 100, 0.1, 3)], 0.3, {}, {"bandage": 3}),  # exactly at the limit
+        ([WATER_4], 0.9, {}, {}),
+    ],
+)
+def test_the_load_that_fits(items: list, room: float, stock: dict, load: dict) -> None:
+    assert fit_load(items, room, {"bandage": 40, "tourniquet": 40, "water_l": 40} | stock) == load

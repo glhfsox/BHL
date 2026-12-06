@@ -32,6 +32,7 @@ ENDINGS = {
 }
 POLL_SECONDS = 1.0  # how often an open card looks for a decision made on the other side
 SIDES = {"ui": "the UI", "ide": "the IDE chat"}  # `via` of a decision -> how the chat names that side
+APPROVED_ELSEWHERE = "approved elsewhere"  # the message of the cancellation that withdraws ask()'s dialog
 ELSEWHERE = "decided elsewhere"  # instead of an option id: the other side closed the proposal first
 SHAPE = 'a proposal is {"request_id": str, "drone_id": str, "spool_type_id": str, "items": {sku: quantity}}'
 
@@ -81,6 +82,7 @@ async def play(db, round: Round, compose, ask, say) -> None:
     """Run the round until it ends or waits for the operator's own words (State.AWAITING_REASON)."""
     while round.state is State.COMPOSING:
         queue = [r["request_id"] for r in state.queue(db)]  # also fails here, not as a "bad proposal", on a KB problem
+        proposal = None
         try:
             proposal = await compose(db, round)
             if proposal is None:
@@ -89,7 +91,9 @@ async def play(db, round: Round, compose, ask, say) -> None:
             proposal = shaped(proposal)
             result = state.check(db, proposal)
         except Unusable as error:  # what the model got wrong; it is told and tries again
-            round.model_failed(str(error)[:300])  # it echoes the output: keep the chat and the next prompt short
+            # it echoes the output: keep the chat and the next prompt short
+            said = proposal.get("request_id") if isinstance(proposal, dict) else None
+            round.model_failed(str(error)[:300], error.request_id or said)
             continue
         except ModelDown as error:
             round.broken(f"the model did not answer: {error}")
@@ -140,7 +144,9 @@ async def _answer(db, proposal_id: int, asking) -> tuple:
         await asyncio.wait({asking, closing}, return_when=asyncio.FIRST_COMPLETED)
     finally:
         clicked = asking.done()
-        asking.cancel()  # nothing to cancel once the operator has clicked
+        event = None if clicked else store.closed_by(db, proposal_id)
+        # the withdrawn dialog ends as what the other side recorded; nothing to cancel once the operator has clicked
+        asking.cancel(APPROVED_ELSEWHERE if event and event["type"] == "proposal_approved" else None)
         closing.cancel()
     await asyncio.gather(asking, closing, return_exceptions=True)
     if clicked:
@@ -228,7 +234,9 @@ async def _ended(db, round: Round, say) -> None:
     store.append_event(db, "round_ended", payload={"round_id": round.id, "state": round.state.value})
     if round.state is State.FAILED:
         why = round.notes[-2:] if round.strikes >= MAX_STRIKES else round.notes[-1:]
-        await say("No usable proposal: " + " | ".join(why))
+        queued = round.stuck in {r["request_id"] for r in state.queue(db)}  # else a hold would change nothing
+        hint = f" If {round.stuck} keeps failing, /hold {round.stuck} takes it out of the queue." if queued else ""
+        await say("No usable proposal: " + " | ".join(why) + hint)
     elif round.state in ENDINGS:
         await say(ENDINGS[round.state])
 
@@ -277,6 +285,14 @@ def release(db, arg: str) -> str:
         store.append_event(db, "skip_cleared", request_id=arg)
         return f"{arg} is no longer skipped."
     return f"{arg} is back in the queue."
+
+
+def hold(db, arg: str) -> str:
+    """/hold R-12: the operator takes a request out of the queue without a card, e.g. one the model keeps failing on."""
+    if not arg:
+        return "Usage: /hold R-12"
+    store.hold_request(db, arg, "operator: hold")
+    return f"{arg} is on hold: /release {arg} puts it back in the queue."
 
 
 def drone(db, arg: str) -> str:

@@ -31,6 +31,7 @@ from .round import State
 COMMANDS = {
     "next": "Propose the next delivery: up to three proposals, you approve or reject each",
     "outcome": "List unfinished flights, or report one: /outcome F-7 delivered|lost|returned [cause]",
+    "hold": "Take a request out of the queue: /hold R-12",
     "release": "Put a held or skipped request back in the queue: /release R-12",
     "drone": "Bring a drone back or take it out: /drone D-3 ready|maintenance [reason]",
     "cancel": "Drop the round that waits for your reason",
@@ -99,10 +100,10 @@ class DispatchAgent(Agent):
                     for key, name in dispatch.OPTIONS.items()
                 ],
             )
-        except asyncio.CancelledError:  # decided on the other side (#71): the SDK withdraws the dialog, $/cancel_request
-            await self._conn.session_update(
-                session_id=session_id, update=ToolCallProgress(tool_call_id=call_id, status="failed")
-            )
+        except asyncio.CancelledError as withdrawn:  # decided on the other side (#71): the SDK sends $/cancel_request
+            # an approval there must not look like an error here
+            status = "completed" if dispatch.APPROVED_ELSEWHERE in withdrawn.args else "failed"
+            await self._conn.session_update(session_id=session_id, update=ToolCallProgress(tool_call_id=call_id, status=status))
             raise
         choice = answer.outcome.option_id if isinstance(answer.outcome, AllowedOutcome) else None
 
@@ -167,6 +168,8 @@ class DispatchAgent(Agent):
             return self._after(session_id, round, compose)
         elif command == "/outcome":
             await say(dispatch.outcome(db, arg))
+        elif command == "/hold":
+            await say(dispatch.hold(db, arg))
         elif command == "/release":
             await say(dispatch.release(db, arg))
         elif command == "/drone":

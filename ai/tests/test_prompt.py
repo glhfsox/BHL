@@ -11,7 +11,8 @@ from agent import prompt, state
 def snapshot(db, queue=None, rejected=(), notes=()) -> str:
     queue = state.queue(db, NOW) if queue is None else queue
     history = state.history(db, [r["request_id"] for r in queue])
-    return prompt.situation(queue, state.drones(db), state.stock(db), history, list(rejected), list(notes))
+    drones = state.drones(db)
+    return prompt.situation(queue, drones, state.stock(db), history, list(rejected), list(notes), state.fits(db, queue, drones))
 
 
 def section(text: str, title: str) -> list:
@@ -32,7 +33,9 @@ def test_one_json_line_per_request_most_urgent_first(db) -> None:
     first, second = section(text, "QUEUE")
     assert first == {
         "request_id": "R-2", "state": "open", "sender": "Birch-2", "location_note": None, "distance_km": 7.406,
-        "fiber_needed_km": {"spool-10km": 8.887}, "still_needed_kg": 4.48, "casualties": 2,
+        "fit": {"fpv-fiber-10": {"spool_type_id": "spool-10km", "items": {"tourniquet": 6, "water_l": 1},
+                                 "left_behind": {"water_l": 3}, "checks": "all checks passed"}},
+        "casualties": 2,
         "waiting_min": 14, "score": {"total": 127, "terms": {"life_saving": 100, "casualties": 20, "waiting_min": 7}},
         "lost_flights": 0, "loss_limit_reached": False, "last_loss": None, "rejected_before": [],
         "items": [{"sku": "tourniquet", "name": "Tourniquet", "urgency": "life_saving", "points": 100,
@@ -43,10 +46,8 @@ def test_one_json_line_per_request_most_urgent_first(db) -> None:
     }  # fmt: skip
     assert second["request_id"] == "R-1"
     drones = section(text, "FREE DRONES")
-    assert [d["drone_id"] for d in drones] == ["D-1", "D-2", "D-3"]
-    assert drones[0]["max_cargo_kg"] == {"spool-10km": 2.1}  # payload 3 kg minus the spool's 0.9 kg
+    assert drones == [{"drone_id": d, "type_id": "fpv-fiber-10"} for d in ("D-1", "D-2", "D-3")]
     assert section(text, "STOCK") == [{"tourniquet": 40, "water_l": 10}]
-    assert section(text, "FIBER SPOOLS")[0]["type_id"] == "spool-10km"
     assert section(text, "REJECTED IN THIS ROUND") == [None] and section(text, "NOTES") == [None]
 
 
@@ -115,3 +116,16 @@ def test_check_text_names_only_what_failed(db) -> None:
         "stock FAILED (on hand: 0 spool-5km)",
         "need FAILED (still needed: 0 water_l)",
     ]
+
+
+def test_items_go_most_points_first(db) -> None:
+    request(db, "R-1", TOWER, ammo_556_box=1, tourniquet=1)
+    assert [i["sku"] for i in section(snapshot(db), "QUEUE")[0]["items"]] == ["tourniquet", "ammo_556_box"]
+
+
+def test_fit_text_says_when_nothing_fits() -> None:
+    row = {"request_id": "R-1", "drone_id": "D-1", "spool_type_id": "spool-10km", "items": {}, "left": {"water_l": 4},
+           "max_cargo_kg": 0.4, "result": None}  # fmt: skip
+    assert prompt.fit_text(row) == (
+        'R-1 with D-1: {"spool_type_id":"spool-10km","items":{},"left_behind":{"water_l":4},"checks":"nothing fits 0.4 kg"}'
+    )

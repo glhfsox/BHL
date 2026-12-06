@@ -207,6 +207,34 @@ def _rejected(db, rid: str, text: str, tag: str = "other") -> None:
     store.append_event(db, "proposal_rejected", request_id=rid, payload=payload)
 
 
+def test_fit_takes_the_lightest_spool_that_passes_and_fills_its_room(db) -> None:
+    store.seed(db, {"spools": {"spool-5km": 5}})
+    request(db, "R-near", TOWER, tourniquet=20, water_l=4)
+    request(db, "R-far", water_l=8)
+    near = state.fit(db, "R-near", "D-1")  # 4.8 km of fiber: the 5 km spool reaches and leaves 2.5 kg
+    assert (near["spool_type_id"], near["items"], near["left"]) == \
+        ("spool-5km", {"tourniquet": 20}, {"water_l": 4})
+    far = state.fit(db, "R-far", "D-1")  # 8.9 km: only the 10 km spool passes
+    assert (far["spool_type_id"], far["items"], far["max_cargo_kg"]) == ("spool-10km", {"water_l": 2}, 2.1)
+    assert all(c["ok"] for c in far["result"]["checks"])
+
+
+def test_fit_takes_a_longer_spool_after_a_fiber_break(db) -> None:
+    store.seed(db, {"spools": {"spool-5km": 5}})
+    request(db, "R-1", TOWER, tourniquet=4)
+    store.approve_flight(db, "R-1", "D-1", "spool-5km", {"tourniquet": 2})
+    store.report_flight(db, {"flight_id": "F-1", "outcome": "lost", "cause": "fiber_break", "at_km": 3.0})
+    assert state.fit(db, "R-1", "D-2")["spool_type_id"] == "spool-10km"
+
+
+def test_fit_without_a_passing_spool_shows_the_failed_checks(db) -> None:
+    request(db, "R-1", (9.0, 9.0), tourniquet=4)  # 15.3 km of fiber
+    row = state.fit(db, "R-1", "D-1")
+    assert row["spool_type_id"] == "spool-10km" and not all(c["ok"] for c in row["result"]["checks"])
+    with pytest.raises(Unusable):
+        state.fit(db, "R-1", "D-9")
+
+
 def test_history_keeps_the_operators_last_three_reasons_per_request(db) -> None:
     for rid in ("R-1", "R-2", "R-3"):
         request(db, rid, tourniquet=1)

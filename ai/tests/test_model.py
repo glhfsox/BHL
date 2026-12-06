@@ -69,6 +69,57 @@ def test_a_check_with_an_unknown_id_is_answered_not_raised(db) -> None:
     assert fake.requests[1]["messages"][-1]["content"] == "cannot check: unknown drone 'D-9'"
 
 
+FIT = '{"spool_type_id":"spool-10km","items":{"water_l":2},"left_behind":{"water_l":6},"checks":"all checks passed"}'
+
+
+def test_the_snapshot_carries_the_flight_code_would_send(db) -> None:
+    request(db, "R-1", TOWER, water_l=8)
+    fake = Fake(reply(call("propose", proposal(water_l=2))))
+    assert compose(db, fake) == proposal(water_l=2)  # one reply: nothing to work out
+    assert f'"fit":{{"fpv-fiber-10":{FIT}}}' in fake.requests[0]["messages"][1]["content"]
+
+
+def test_a_proposal_with_a_failed_check_goes_back_to_the_model_once(db) -> None:
+    request(db, "R-1", TOWER, water_l=8)
+    heavy = proposal(water_l=8)
+    fake = Fake(reply(call("propose", heavy)), reply(call("propose", heavy)))
+    assert compose(db, fake) == heavy  # the second time the operator sees it, with the failed check on the card
+    answer = fake.requests[1]["messages"][-1]["content"]
+    assert answer == (
+        f"weight 8.9 of 3 kg FAILED\nThe fit is R-1 with D-1: {FIT}\n"
+        "Propose that. Propose the same again to send it anyway."
+    )
+
+
+def test_a_failed_proposal_for_an_unknown_drone_goes_back_without_a_fit(db) -> None:
+    request(db, "R-1", TOWER, water_l=8)
+    fake = Fake(reply(call("propose", proposal(drone="D-9", water_l=2))), reply(call("propose", proposal(water_l=2))))
+    assert compose(db, fake) == proposal(water_l=2)
+    answer = fake.requests[1]["messages"][-1]["content"]
+    assert answer == "cannot check: unknown drone 'D-9'\nPropose the same again to send it anyway."
+
+
+def test_only_the_first_call_of_a_reply_is_carried_out(db) -> None:
+    request(db, "R-1", TOWER, water_l=8)
+    first = [call("check", proposal(water_l=3)), call("propose", proposal(water_l=3))]
+    fake = Fake(reply(*first), reply(call("propose", proposal(water_l=2))))
+    assert compose(db, fake) == proposal(water_l=2)  # the proposal sent with check could not have read its answer
+    turn = fake.requests[1]["messages"][2]
+    assert [c.function.name for c in turn["tool_calls"]] == ["check"]
+
+
+def test_the_last_reply_can_only_be_the_proposal(db) -> None:
+    request(db, "R-1", tourniquet=2)
+    fake = Fake(*[reply(call("check", proposal(tourniquet=1)))] * model.MAX_REPLIES)
+    with pytest.raises(Unusable) as error:
+        compose(db, fake)
+    assert [[t["function"]["name"] for t in sent["tools"]] for sent in fake.requests[-2:]] == [
+        ["check", "propose"],
+        ["propose"],
+    ]
+    assert error.value.request_id == "R-1"  # dispatch tells the operator which request to /hold
+
+
 def test_an_empty_queue_does_not_ask_the_model(db) -> None:
     assert compose(db, Fake()) is None
 

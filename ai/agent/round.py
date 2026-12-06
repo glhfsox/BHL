@@ -40,6 +40,7 @@ class Round:
     notes: list[str] = field(default_factory=list)  # what else the model must hear before it tries again
     refusals: list[str] = field(default_factory=list)  # keys of proposals the store refused at approval
     strikes: int = 0
+    stuck: str | None = None  # the request the model last failed on, when it said one: the operator can /hold it
 
     @property
     def ended(self) -> bool:
@@ -69,8 +70,9 @@ class Round:
         self.proposal, self.strikes, self.state = proposal, 0, State.AWAITING_DECISION
         return True
 
-    def model_failed(self, why: str) -> None:
+    def model_failed(self, why: str, request_id: str | None = None) -> None:
         self._expect(State.COMPOSING)
+        self.stuck = request_id
         self._strike(why)
 
     def broken(self, note: str) -> None:
