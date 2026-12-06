@@ -14,7 +14,7 @@ from intake import loop, storage
 REPO = Path(__file__).resolve().parents[2]
 CLEAR = json.loads((Path(__file__).parent / "fixtures" / "intake_messages.json").read_text())[0]
 GOOD = json.dumps(CLEAR["expected"])
-BAD = json.dumps({**CLEAR["expected"], "casualties": 5})  # does not match "two wounded": a model error
+BAD = "not json"  # the only kind of reply that is asked for again (intake/process.py)
 
 
 def load_kb_module():
@@ -84,7 +84,7 @@ def test_model_that_never_gets_it_right_fails_the_row(db):
     chat, calls = chat_with(BAD)
     assert loop.tick(db, chat) == 1
     row = inbox(db, mid)
-    assert row["status"] == "failed" and row["attempts"] == 1 and "casualties" in row["error"] and row["processed_at"]
+    assert row["status"] == "failed" and row["attempts"] == 1 and "JSON schema" in row["error"] and row["processed_at"]
     assert len(calls) == 3  # first try + 2 retries
     assert db.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 0
 
@@ -230,7 +230,7 @@ def test_a_retry_starts_only_if_a_whole_call_fits_in_the_budget(db):
     assert loop.tick(db, chat, clock=clock, max_wait_s=90, call_timeout_s=45) == 1
     assert len(calls) == 2  # at 60 s a third call could end at 105 s: no time
     row = inbox(db, mid)
-    assert row["status"] == "failed" and "no time left" in row["error"] and "casualties" in row["error"]
+    assert row["status"] == "failed" and "no time left" in row["error"] and "JSON schema" in row["error"]
 
 
 def test_ollama_down_for_the_budget_fails_every_pending_row(db):
@@ -313,4 +313,14 @@ def test_message_without_a_place_takes_the_recent_one_else_asks(db):
     loop.tick(db, chat_with(NO_PLACE)[0], last_place_min=5)
     req = db.execute("SELECT * FROM requests WHERE id = 'R-3'").fetchone()
     assert (req["status"], req["x_km"]) == ("needs_clarification", None)
+    assert req["clarification"].startswith("Where are you?")
+
+
+def test_a_made_up_place_asks_and_never_takes_the_recent_one(db):
+    placed(db, "R-1", at="2026-12-05T15:55:00Z")
+    post(db)
+    made_up = json.dumps({**CLEAR["expected"], "location": "at the pump house", "landmark": "pump house"})
+    loop.tick(db, chat_with(made_up)[0], merge_window_min=5)
+    req = db.execute("SELECT * FROM requests WHERE id = 'R-2'").fetchone()
+    assert (req["status"], req["x_km"], req["location_note"]) == ("needs_clarification", None, None)
     assert req["clarification"].startswith("Where are you?")

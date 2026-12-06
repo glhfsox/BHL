@@ -7,7 +7,9 @@ import pytest
 
 from agent.model import NUM_CTX
 from intake import extract as ex
+from intake.aliases_stub import ALIASES
 from intake.prompt import DEFAULT, Variant
+from intake.validate import validate
 
 BASE = Variant()  # the T4b baseline: code maps names to skus, so replies carry no `sku`
 
@@ -24,9 +26,13 @@ def fake_chat(reply: str, calls: list | None = None):
 
 
 @pytest.mark.parametrize("case", FIXTURES, ids=[c["id"] for c in FIXTURES])
-def test_fixture_reply_parses(case):
-    result = ex.extract(case["text"], fake_chat(json.dumps(case["expected"])), BASE)
-    assert result.model_dump() == case["expected"]
+def test_fixture_reply_gives_the_labelled_extraction(case):
+    """The model writes only the words (`Reply`); validation fills the rest and must arrive at the label."""
+    words = {k: case["expected"][k] for k in ex.Reply.model_fields}
+    words["items"] = [{k: i[k] for k in ex.ReplyItem.model_fields} for i in words["items"]]
+    reply = ex.extract(case["text"], fake_chat(json.dumps(words)), BASE)
+    got = validate(case["text"], reply, ALIASES, BASE).extraction.model_dump()
+    assert got == {**case["expected"], "sender_quote": case["expected"]["sender"]}
 
 
 def test_model_sees_only_the_prompt_and_the_message():
@@ -53,7 +59,7 @@ def test_default_variant_asks_for_the_sku_with_the_catalog_and_examples():
 @pytest.mark.parametrize("reply", [
     "not json",
     "{}",
-    json.dumps({**FIXTURES[0]["expected"], "casualties": "two"}),
+    json.dumps({**FIXTURES[0]["expected"], "casualties_quote": 2}),
     json.dumps({**FIXTURES[0]["expected"], "items": [{**FIXTURES[0]["expected"]["items"][0], "mode": "more"}]}),
 ])
 def test_bad_reply_raises_extraction_error(reply):

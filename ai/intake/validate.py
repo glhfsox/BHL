@@ -1,11 +1,15 @@
-"""Validation: check the model's extraction against the message, in code.
+"""Validation: check the model's words against the message, in code, and read the numbers from them.
 
-Two kinds of problems, handled differently:
-- the model got it wrong (a quote with words that are not in the message, a number that does not match its quote,
-  `add` without its words, an item listed twice) → `Failed` with the errors, so the caller can feed them back and ask
-  again;
-- the message lacks something (no quantity, an item we do not know) → a `Draft` in `needs_clarification` with a
-  question. Never retried: a retry would push the model to invent the value.
+Nothing here asks the model again (#80): at temperature 0 a retry mostly returns the same reply and costs a whole
+call. Instead:
+- an item or a place whose words are not in the message is dropped, and the request goes to `needs_clarification`
+  with a question ("What is 'X'?", "How many X?", "Where are you?");
+- a callsign or a wounded count whose words are not in the message is dropped without a question: a request with no
+  sender or no count is still sent, and nothing could answer such a question (#72);
+- every number is read from the quoted words by code (quantity, wounded, grid coordinates, an offset), so no number
+  is the model's own; a quote without one exact number gives an unclear item ("How many water?");
+- `add` needs its words ("more", "also") in the message, else the item is `set`;
+- the message lacks something (no quantity, an item we do not know) → a question, as before.
 
 A `Draft` holds the request in the shape `store.save_request` takes (contracts/data/store.md), without its place:
 the location step (`intake/location.py`) needs the store's landmarks and the sender's last place, so it runs later on
@@ -19,7 +23,7 @@ from dataclasses import dataclass, field
 from text_to_num import alpha2digit
 
 from intake import location
-from intake.extract import Extraction, Item
+from intake.extract import Extraction, Item, Reply, ReplyItem
 from intake.prompt import DEFAULT, Variant
 
 SKU_CUTOFF = 0.8  # difflib ratio to accept a garbled name as an alias ("turnikets" → tourniquets is 0.8)
@@ -32,6 +36,9 @@ FILLER = {"of", "the", "to", "and", "for", "with"}  # a quote may add these: "wa
 GAP = {"of", "the", "to"}  # words that may lie between a quote's words in the message
 COUNT_WORDS = {"a", "an", "another", "more", "dozen", "dozens"}
 FUZZY_WORD = 5  # words this long may differ slightly from the message ("...ourniquets" → "tourniquets")
+SMALL = FILLER | {"at", "near", "by", "in", "on"}  # the model may add these to a place ("at the water tower")
+PART = re.compile(r"\b(half|quarter|pair)\b")  # "half a dozen", "a pair of": not a number this code reads
+MORE = re.compile(r"\b(more|another|extra)\b")
 
 
 @dataclass
@@ -40,10 +47,14 @@ class Draft:
     extraction: Extraction | None = field(default=None, compare=False)
     modes: dict[str, str] = field(default_factory=dict, compare=False)  # sku → set/add, for the merge step (T7)
     unknown: list[str] = field(default_factory=list, compare=False)  # item names that match no catalog item
+    # The model named a place with words that are not in the message: ask, never fall back on an older place.
+    unread_place: bool = field(default=False, compare=False)
 
 
 @dataclass
 class Failed:
+    """No draft: the model's reply was not valid JSON for the schema, also after the retries (intake/process.py)."""
+
     errors: list[str]
 
 
@@ -57,10 +68,11 @@ def squash(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
-def quote_in_message(quote: str, message: str, aliases: dict[str, str] | None = None) -> bool:
+def quote_in_message(quote: str, message: str, aliases: dict[str, str] | None = None, ordered: bool = False) -> bool:
     """The quote's words sit next to each other in the message, in any order ("water, 4 litres" for "4 litres of
-    water"); only `GAP` words may lie between them, so a number cannot move to another item ("2 tourniquets and 6
-    bandages" never gives "6 tourniquets"). Filler words may be added. A quote word matches a message word that is
+    water") or, with `ordered`, in the message's order ("grid 6.1 4.2" is not "grid 4.2 6.1"); only `GAP` words may
+    lie between them, so a number cannot move to another item ("2 tourniquets and 6 bandages" never gives
+    "6 tourniquets"). Filler words may be added. A quote word matches a message word that is
     the same, a close spelling of a long word (difflib ≥ `SKU_CUTOFF`: "tourniquets" for "...ourniquets"), or
     another alias of the same item ("tourniquets" for "tqs")."""
     msg = WORD.findall(message.lower())
@@ -75,12 +87,13 @@ def quote_in_message(quote: str, message: str, aliases: dict[str, str] | None = 
 
     for i in range(len(msg)):
         for j in range(i + len(needed), min(len(msg), i + len(needed) + 3) + 1):
-            free = list(range(i, j))
+            free, last = list(range(i, j)), -1
             for word in needed:
-                hit = next((k for k in free if fits(word, msg[k])), None)
+                hit = next((k for k in free if k > last and fits(word, msg[k])), None)
                 if hit is None:
                     break
                 free.remove(hit)
+                last = hit if ordered else -1
             else:
                 if all(msg[k] in GAP for k in free):
                     return True
@@ -135,7 +148,7 @@ def resolve_sku(name: str, aliases: dict[str, str]) -> tuple[str | None, str | N
     return None, hint[0] if hint else None
 
 
-def pick_sku(item: Item, aliases: dict[str, str], variant: Variant) -> tuple[str | None, str | None]:
+def pick_sku(item: ReplyItem, aliases: dict[str, str], variant: Variant) -> tuple[str | None, str | None]:
     """The item's sku, or (None, a hint). Who decides depends on `variant.sku`:
     code: `resolve_sku` on the name; model: the model's sku if it is a catalog sku;
     both: `resolve_sku` first, else the model's sku if the name is at least `HINT_CUTOFF` close to one of its aliases.
@@ -151,96 +164,102 @@ def pick_sku(item: Item, aliases: dict[str, str], variant: Variant) -> tuple[str
     return sku, hint
 
 
-def validate(text: str, ex: Extraction, aliases: dict[str, str], variant: Variant = DEFAULT) -> Draft | Failed:
-    errors: list[str] = []
+def said(value: str | None) -> str | None:
+    """A field the model filled: None for null, an empty string or the text "null"."""
+    return value if value and value.strip().lower() != "null" else None
+
+
+def validate(text: str, reply: Reply, aliases: dict[str, str], variant: Variant = DEFAULT) -> Draft:
     numbered_aliases = tuple(sorted((a for a in aliases if NUMBER.search(a)), key=len, reverse=True))
+    questions: list[str] = []
 
-    def check_quote(field: str, quote: str | None, value=None) -> bool:
-        if quote is None:
-            errors.append(f"{field}: a value needs its quote from the message")
-            return False
-        if not quote_in_message(quote, text, aliases):
-            errors.append(f"{field}: quote {quote!r} is not in the message; copy the exact words")
-            return False
-        if isinstance(value, str) and squash(value) not in squash(quote):
-            errors.append(f"{field}: {value!r} is not in its quote {quote!r}")
-            return False
-        return True
-
-    def check_number(field: str, value: int | None, quote: str) -> float | None:
-        """The quote's number, after checking `value` against it. Records an error on a mismatch."""
+    def count(quote: str) -> int | None:
+        """The one whole positive number a quote states, else None."""
         try:
-            stated = quote_number(quote, numbered_aliases)
-        except ValueError as err:
-            errors.append(f"{field}: {err}; quote only the item and its number")
+            stated = None if PART.search(norm(quote)) else quote_number(quote, numbered_aliases)
+        except ValueError:
             return None
-        if stated is None and value is not None:
-            errors.append(f"{field}: quantity {value} but quote {quote!r} states no number; use null")
-        elif stated is not None and value is None:
-            errors.append(f"{field}: quote {quote!r} states {stated:g}; set quantity to it")
-        elif stated is not None and value != stated:
-            errors.append(f"{field}: quantity {value} does not match the number in its quote {quote!r} ({stated:g})")
-        elif value is not None and value <= 0:
-            errors.append(f"{field}: quantity must be positive")
-        return stated
+        return int(stated) if stated and stated > 0 and stated == int(stated) else None
 
-    if ex.sender is not None:
-        check_quote("sender", ex.sender_quote, ex.sender)
-    if ex.location is not None:
-        check_quote("location", ex.location_quote, ex.location)
-    errors.extend(location.check(ex))
-    if ex.casualties is not None and check_quote("casualties", ex.casualties_quote):
-        check_number("casualties", ex.casualties, ex.casualties_quote)
+    sender = said(reply.sender)
+    if sender and squash(sender) not in squash(text):
+        sender = None
 
-    items, unclear, questions, seen, modes, unknown = [], [], [], set(), {}, []
-    for item in ex.items:
-        field = f"item {item.name!r}"
-        if not check_quote(field, item.quote):
+    place, landmark = said(reply.location), said(reply.landmark)
+    if place and not quote_in_message(place, text, ordered=True):
+        # Only small words added ("at the water tower" for "WATER TOWER"): the landmark's own words are the place.
+        added = set(WORD.findall(place.lower())) - set(WORD.findall((landmark or "").lower())) - SMALL
+        place = landmark if landmark and not added and quote_in_message(landmark, text, ordered=True) else None
+    numbers = location.read(place) if place else (None, None, None, None)
+    if numbers is None:  # a distance or a direction that code cannot place
+        place, numbers = None, (None, None, None, None)
+    x_km, y_km, offset_km, direction = numbers
+    unread_place = place is None and said(reply.location) is not None
+    if not (place and landmark and location.without_the(norm(landmark)) in norm(place)):
+        landmark = None
+
+    wounded = said(reply.casualties_quote)
+    casualties = count(wounded) if wounded and quote_in_message(wounded, text) else None
+
+    items, unclear, modes, unknown, checked = {}, {}, {}, [], []
+    for item in reply.items:
+        name, quote = item.name, item.quote
+        quoted, named = quote_in_message(quote, text, aliases), quote_in_message(name, text, aliases)
+        own = quote_item(quote)  # the quote's own item words: the model may tidy the name ("tq" → "tourniquets")
+        meant = {getattr(item, "sku", None), resolve_sku(name, aliases)[0]} - {None}
+        same = bool(own) and resolve_sku(own, aliases)[0] in meant
+        if quoted and same and not name_in_quote(name, quote):
+            name = own
+        elif quoted and (name_in_quote(name, quote) or quote_in_message(f"{name} {quote}", text, aliases, True)):
+            pass  # the name is in its quote, or right before it ("tourniquets, six of them")
+        elif named:
+            quote = name  # the item is in the message, its number is not shown: asked below
+        elif quoted:
+            name = own or quote  # the words are in the message, the name is the model's own
+        else:
+            questions.append(f"What is {name!r}?")  # nothing of it is in the message: dropped
             continue
-        if not name_in_quote(item.name, item.quote):
-            # The model may tidy the name ("tq" → "tourniquets", or the sku): accept the quote's own item words
-            # when they mean the same catalog item.
-            named = quote_item(item.quote)
-            meant = {getattr(item, "sku", None), resolve_sku(item.name, aliases)[0]} - {None}
-            if not named or resolve_sku(named, aliases)[0] not in meant:
-                errors.append(f"{field}: the name is not in its quote {item.quote!r}; quote this item and its number")
-                continue
-            item = item.model_copy(update={"name": named})
-        if variant.mode == "cue" and item.mode == "add" and (
-                item.mode_quote is None or not quote_in_message(item.mode_quote, text)):
-            errors.append(f"{field}: mode 'add' needs mode_quote with the exact words that ask for more")
-        stated = check_number(field, item.quantity, item.quote)
-        sku, hint = pick_sku(item, aliases, variant)
+        quantity = count(quote)
+        cue = item.mode_quote if said(item.mode_quote) and quote_in_message(item.mode_quote, text) else None
+        asks_more = cue is not None or MORE.search(norm(quote)) is not None  # "3 more litres of water" says it too
+        mode = "add" if item.mode == "add" and (asks_more or variant.mode == "free") else "set"
+        checked.append(Item(name=name, quantity=quantity, mode=mode, quote=quote,
+                            mode_quote=cue if mode == "add" else None))
+        sku, hint = pick_sku(item.model_copy(update={"name": name}), aliases, variant)
         if sku is None:
-            unknown.append(item.name)
-            questions.append(unknown_question(item, hint))
+            unknown.append(name)
+            questions.append(unknown_question(name, hint))
             continue
-        if sku in seen:
-            errors.append(f"{field}: the same item is listed twice; give it once with the total")
+        question = f"How many {name}?"
+        if sku in modes:  # named twice: one count is not clear any more, unless the model only repeated itself
+            if quote != items.get(sku, unclear.get(sku))["quote"]:
+                first = items.pop(sku, None) or unclear[sku]
+                unclear[sku] = {"sku": sku, "quote": first["quote"], "question": first.get("question", question)}
+                questions.append(unclear[sku]["question"])
             continue
-        seen.add(sku)
-        modes[sku] = item.mode
-        if stated is None and item.quantity is None:
-            question = f"How many {item.name}?"
-            unclear.append({"sku": sku, "quote": item.quote, "question": question})
+        modes[sku] = mode
+        if quantity is None:
+            unclear[sku] = {"sku": sku, "quote": quote, "question": question}
             questions.append(question)
         else:
-            items.append({"sku": sku, "requested": item.quantity, "quote": item.quote})
+            items[sku] = {"sku": sku, "requested": quantity, "quote": quote}
 
-    if errors:
-        return Failed(errors)
     request = {
         "status": "needs_clarification" if questions else "open",
-        "sender": ex.sender,
-        "sender_quote": ex.sender_quote,
-        "location_note": ex.location,
-        "casualties": ex.casualties,
-        "casualties_quote": ex.casualties_quote if ex.casualties is not None else None,
-        "clarification": " ".join(questions) or None,
-        "items": items,
-        "unclear_items": unclear,
+        "sender": sender,
+        "sender_quote": sender,
+        "location_note": place,
+        "casualties": casualties,
+        "casualties_quote": wounded if casualties is not None else None,
+        "clarification": " ".join(dict.fromkeys(questions)) or None,
+        "items": list(items.values()),
+        "unclear_items": list(unclear.values()),
     }
-    return Draft(request, ex, modes, unknown)
+    extraction = Extraction(
+        sender=sender, sender_quote=sender, location=place, location_quote=place, x_km=x_km, y_km=y_km,
+        landmark=landmark, offset_km=offset_km, direction=direction, casualties=casualties,
+        casualties_quote=request["casualties_quote"], items=checked)
+    return Draft(request, extraction, modes, unknown, unread_place)
 
 
 def name_in_quote(name: str, quote: str) -> bool:
@@ -250,6 +269,6 @@ def name_in_quote(name: str, quote: str) -> bool:
     return name in quote or difflib.SequenceMatcher(None, name, rest).ratio() >= SKU_CUTOFF
 
 
-def unknown_question(item: Item, hint: str | None) -> str:
-    question = f"What is {item.name!r}?"
+def unknown_question(name: str, hint: str | None) -> str:
+    question = f"What is {name!r}?"
     return f"{question} Did you mean {hint}?" if hint else question

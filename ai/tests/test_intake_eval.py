@@ -52,9 +52,10 @@ def test_failed_scores_nothing_and_keeps_the_errors():
 
 
 def test_free_mode_accepts_add_without_cue_words():
-    no_cue = reply(mode_quote=None)
-    assert isinstance(run_case(CASE, "baseline", ALIASES, CATALOG, chat_of(*[no_cue] * 3)).get("errors"), list)
-    assert run_case(CASE, "mode_free", ALIASES, CATALOG, chat_of(no_cue))["scores"]["all"]
+    case = dict(CASE, text="Birch-2 again at the tree line, that was not enough, need 2 tourniquets")
+    no_cue = reply(mode_quote=None, quote="2 tourniquets")
+    assert run_case(case, "baseline", ALIASES, CATALOG, chat_of(no_cue))["got"]["modes"] == {"tourniquet": "set"}
+    assert run_case(case, "mode_free", ALIASES, CATALOG, chat_of(no_cue))["scores"]["all"]
 
 
 def test_sku_both_takes_the_model_sku_only_when_the_name_is_close():
