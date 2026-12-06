@@ -107,6 +107,25 @@ def test_earlier_reasons_go_with_their_request(db) -> None:
     assert rows["R-2"]["rejected_before"] == []
 
 
+def test_past_the_first_requests_only_the_fit_goes_in_unless_the_operator_gave_a_reason(db) -> None:
+    for n in range(1, prompt.FULL + 3):  # R-1 is the most urgent: it waits the longest
+        request(db, f"R-{n}", TOWER, minutes=60 - n, water_l=1)
+    last = f"R-{prompt.FULL + 2}"
+    payload = {"proposal": proposal(last, water_l=1), "reason_tag": "other", "reason_text": "too windy"}
+    store.append_event(db, "proposal_rejected", request_id=last, payload=payload)
+    request(db, "R-90", TOWER, minutes=1, water_l=1)
+    request(db, "R-91", TOWER, minutes=0, water_l=1)
+    this_round = [{"attempt": 1, "proposal": proposal("R-91", water_l=1), "tag": "other", "text": "two litres"}]
+    rows = section(snapshot(db, rejected=this_round), "QUEUE")
+    assert [row["request_id"] for row in rows] == [f"R-{n}" for n in (*range(1, prompt.FULL + 3), 90, 91)]  # nobody is cut
+    assert all("still_needed" in row["items"][0] for row in rows[: prompt.FULL])
+    fit = {"fpv-fiber-10": {"spool_type_id": "spool-10km", "items": {"water_l": 1}, "checks": "all checks passed"}}
+    assert rows[prompt.FULL] == {"request_id": f"R-{prompt.FULL + 1}", "fit": fit} and rows[-2] == {"request_id": "R-90", "fit": fit}
+    # a reason, from an earlier round or this one, may ask for another load: the model needs still_needed
+    assert rows[prompt.FULL + 1]["rejected_before"][0]["text"] == "too windy" and rows[prompt.FULL + 1]["items"][0]["still_needed"] == 1
+    assert rows[-1]["request_id"] == "R-91" and rows[-1]["items"][0]["still_needed"] == 1
+
+
 def test_check_text_names_only_what_failed(db) -> None:
     request(db, "R-1", TOWER, tourniquet=1)
     assert prompt.check_text(state.check(db, proposal(tourniquet=1))) == "all checks passed"

@@ -1,4 +1,4 @@
-"""The location step: place fields checked against their quote, then resolved to the grid (x east, y north)."""
+"""The location step: numbers read from the place words, then the place resolved to the grid (x east, y north)."""
 
 import json
 import math
@@ -8,8 +8,8 @@ import pytest
 
 from intake.aliases_stub import ALIASES
 from intake.extract import Extraction
-from intake.location import WHERE, Place, check, compass, coordinates_in, locate, numbers, resolve
-from intake.validate import Draft, Failed, validate
+from intake.location import WHERE, Place, compass, coordinates_in, locate, numbers, read, resolve
+from intake.validate import Draft, validate
 
 FIXTURES = {c["id"]: c for c in json.loads((Path(__file__).parent / "fixtures" / "intake_messages.json").read_text())}
 LANDMARKS = {"tree line": (4.2, 6.1), "the tree line": (4.2, 6.1), "treeline": (4.2, 6.1),
@@ -38,7 +38,7 @@ def place(quote: str | None, **fields) -> Extraction:
 ])  # fmt: skip
 def test_resolve(quote, fields, expected):
     ex = place(quote, **fields)
-    assert check(ex) == []
+    assert read(quote) == (ex.x_km, ex.y_km, ex.offset_km, ex.direction)  # code reads what the label says
     assert resolve(ex, LANDMARKS, EARLIER) == expected
 
 
@@ -63,28 +63,32 @@ def test_no_place_uses_the_last_place_else_asks(ex):
     assert resolve(ex, LANDMARKS, None) == WHERE
 
 
-@pytest.mark.parametrize(("quote", "fields", "error"), [
-    ("grid 4.2 6.1", {"x_km": 4.2}, "both x_km and y_km"),
-    ("grid 4.2 6.1", {"x_km": 6.1, "y_km": 4.2}, "in order"),  # swapped: would fly to the wrong place
-    ("grid -2 3.5", {"x_km": 2, "y_km": 3.5}, "in order"),  # sign lost
-    ("2 km north of the tower", {"landmark": "tower", "offset_km": 2}, "both offset_km and direction"),
-    ("2 km north of the tower", {"landmark": "tower", "offset_km": 3, "direction": "N"}, "not the distance"),
-    ("2 km north-east of the tower", {"landmark": "tower", "offset_km": 2, "direction": "N"}, "not the direction"),
-    ("2 km north", {"offset_km": 2, "direction": "N"}, "needs the landmark"),
-    ("at the water tower", {"landmark": "old mill"}, "not in its quote"),
-    ("grid 4.2 6.1", {"x_km": 4.2, "y_km": 6.1, "landmark": "tower"}, "not both"),
-    (None, {"landmark": "tower"}, "need location"),
-    ("2 km north of the tower", {"landmark": "tower"}, "distance and a direction"),  # never the tower itself
-    ("grid 4.2 6.1", {}, "gives coordinates"),
-])  # fmt: skip
-def test_check_rejects_made_up_place_fields(quote, fields, error):
-    assert any(error in e for e in check(place(quote, **fields))), check(place(quote, **fields))
+@pytest.mark.parametrize(("quote", "expected"), [
+    ("grid -2 3.5", (-2, 3.5, None, None)),  # the sign and the order are the message's, not the model's
+    ("300 m west of the post", (None, None, 0.3, "W")),
+    ("1.5 kilometres south of the tower", (None, None, 1.5, "S")),
+    ("two klicks north-east of the tree line", (None, None, 2, "NE")),
+    ("at the water tower", (None, None, None, None)),
+    ("north of the tower", (None, None, None, None)),  # no distance: the tower itself, as before
+    ("grid 4.2 6.1, east side", (4.2, 6.1, None, None)),
+    ("2 km north, 1 km east of the water tower", None),  # never read as grid 2 1
+    ("2 km north of hill 203", None),
+    ("6.1 north 4.2 east", None),  # the order would be a guess
+    ("500 yards north of the tower", None),  # not 500 km
+    ("2 north of the tower", None),  # no unit
+    ("2 km from the water tower", None),  # no direction: not the tower itself
+    ("500 m from the tower's gate", None),  # the s of "tower's" is not south
+])
+def test_read(quote, expected):
+    assert read(quote) == expected
 
 
-def test_place_errors_make_validation_retry():
-    case = FIXTURES["noisy_grid"]
-    data = {**case["expected"], "x_km": 7.0, "y_km": 3.5}
-    assert isinstance(validate(case["text"], Extraction.model_validate(data), ALIASES), Failed)
+def test_swapped_grid_numbers_are_not_the_message_s_place():
+    case = FIXTURES["noisy_grid"]  # "grid 3.5 7.0"
+    draft = validate(case["text"], Extraction.model_validate({**case["expected"], "location": "grid 7.0 3.5"}), ALIASES)
+    assert draft.unread_place and draft.extraction.x_km is None
+    draft = validate(case["text"], Extraction.model_validate(case["expected"]), ALIASES)
+    assert (draft.extraction.x_km, draft.extraction.y_km) == (3.5, 7.0)
 
 
 def test_helpers():
@@ -108,6 +112,9 @@ def test_an_open_request_always_has_a_place(case_id, last):
 def test_base_is_not_kept_as_the_place_note():
     request = locate({"location_note": "Base", "clarification": None}, place("Base"), LANDMARKS, None)
     assert request["location_note"] is None and request["clarification"] == WHERE
+    request = locate({"location_note": "to base", "clarification": None}, place("to base", landmark="base"), LANDMARKS,
+                     EARLIER)
+    assert request["location_note"] is None and request["location_source"] == "last_place"
 
 
 def test_where_are_you_comes_first_in_the_question():

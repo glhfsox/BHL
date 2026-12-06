@@ -1,4 +1,4 @@
-"""The retry loop with a fake model that returns the given replies in order."""
+"""One call per message; the retry loop only for a reply that is not JSON. A fake model returns the given replies."""
 
 import json
 from pathlib import Path
@@ -29,25 +29,23 @@ def test_good_reply_needs_one_call():
     assert len(calls) == 1
 
 
-def test_retry_fixes_a_bad_number_and_feeds_the_error_back():
+def test_a_wrong_number_costs_no_second_call():
     chat, calls = fake_chat(BAD_NUMBER, GOOD)
     result = process(CLEAR["text"], ALIASES, chat, variant=Variant())
-    assert isinstance(result, Draft) and result.request["casualties"] == 2
-    second = calls[1]
-    assert [m["role"] for m in second] == ["system", "user", "assistant", "user"]
-    assert second[2]["content"] == BAD_NUMBER
-    assert "casualties" in second[3]["content"] and "does not match" in second[3]["content"]
+    assert isinstance(result, Draft) and result.request["casualties"] == 2  # read from "two wounded"
+    assert len(calls) == 1
 
 
-def test_bad_json_is_retried():
+def test_bad_json_is_retried_with_the_reply_and_the_error():
     chat, calls = fake_chat("not json", GOOD)
     assert isinstance(process(CLEAR["text"], ALIASES, chat, variant=Variant()), Draft)
-    assert "JSON schema" in calls[1][3]["content"]
+    assert [m["role"] for m in calls[1]] == ["system", "user", "assistant", "user"]
+    assert calls[1][2]["content"] == "not json" and "JSON schema" in calls[1][3]["content"]
 
 
 def test_three_bad_replies_fail_with_the_last_errors():
-    chat, calls = fake_chat(BAD_NUMBER, "not json", BAD_NUMBER)
+    chat, calls = fake_chat("not json", "{}", "not json")
     result = process(CLEAR["text"], ALIASES, chat, variant=Variant())
     assert isinstance(result, Failed)
     assert len(calls) == 3
-    assert "does not match" in result.errors[0]
+    assert "JSON schema" in result.errors[0]

@@ -43,6 +43,36 @@ On the same 20 core messages the baseline got 16/20 (30 s average); `no_schema` 
 
 **Not yet run on the model:** the prompt after the rebase onto #63 (place fields, examples with them) and the relaxed validation. Only `check.sh` and the replay above cover them; T9 measures again.
 
-**Chosen:** `intake/prompt.py` `DEFAULT = Variant(sku="both", schema_in_prompt=False, few_shot=2)`, mode rule `cue`.
+**Chosen (T4b):** `intake/prompt.py` `DEFAULT = Variant(sku="both", schema_in_prompt=False, few_shot=2)`, mode rule `cue`. Since #80 below: `few_shot=3`, and the reply holds only words.
 
 **Not covered:** units ("bottles", "25 rounds"), Ukrainian, several items with numbers in one quote ("2 boxes of 5.56 ammo"). The set is small (9 mode messages); T9 adds the labelled set from data/generator.
+
+## #80 — a shorter reply, no retries (06-12)
+
+**Setup.** `qwen3:8b`, `think=false`, temperature 0, Ollama 0.30.11 on the dev Mac (GPU), `OLLAMA_NUM_PARALLEL=4`, window 6144. Before = dev `34154d9`, after = branch `glhfsox/intake-latency`. Three sets: data/generator's held-out 18 (one message at a time: the seconds are real), its train 42 and `intake_set.json` 42 (four at a time: only accuracy and tokens count). `all` = every field right, now including the resolved place and the status against the seed's landmarks.
+
+**Where the time goes.** One call on the old prompt: about 1,000 prompt tokens in 0.2 s (cached after the first message), then 160 reply tokens at 23 tokens a second = 7 s. The speed is the same with the JSON schema, with plain `format: json` and with no format (22.9, 22.9, 22.7 tokens/s), so the schema costs nothing. The time of a call is the length of the reply; a retry is a whole second call, and at temperature 0 it often returns the same reply: 3 of the 8 retried messages got the same reply three times and failed.
+
+**What changed.**
+- The model writes only words copied from the message: `sender`, `location`, `landmark`, `casualties_quote`, and per item `name`, `quote`, `mode`, `mode_quote`, `sku`. Gone from the reply: the second copy of each quote, `quantity`, `casualties`, `x_km`, `y_km`, `offset_km`, `direction`. Code reads all of them from the quoted words (it did already, to check the model).
+- Validation never asks the model again. An item or a place that is not in the message is dropped and asked about; a made-up callsign or wounded count is dropped and the request is still sent; a number is whatever its quote says. A place with a distance or direction code cannot read for sure ("2 km north, 1 km east of the tower", "500 yards north") asks "Where are you?".
+- The prompt lost the rules for the removed fields and got a third example, a message with no callsign and no place (the model used to copy the examples' callsign into such messages).
+
+| set | | all right | failed | retries | avg s | max s | reply tokens per message |
+|---|---|---|---|---|---|---|---|
+| held-out 18 | before | 16/18 | 1 | 3 | 8.8 | 21.1 | 187 |
+| | after | 17/18 | 0 | 0 | 4.1 | 6.4 | 95 |
+| intake_set 42 | before | 40/42 | 2 | 8 | – | – | 172 |
+| | after | 42/42 | 0 | 0 | – | – | 86 |
+| train 42 | after | 40/42 | 0 | 0 | – | – | 89 |
+
+The train set was not run before the change.
+
+**The misses left (3 of 102).**
+- m028, m056: "send more liters of water", "need more dressings" (no number). The model says `add`, the label says `set`. The item is unclear either way and gets a question; `merge.py` expects `add` here ("How many more water?"), the generator's label does not. To settle between intake and the generator.
+- m008: "four batteries and 2 batteries" read as one unknown item, the label has two. The question is the same.
+
+**Not done, with numbers.**
+- Dropping `sku` from the reply (prompt variant `sku="code"`): about 12 tokens, 0.5 s, less per message; scored on the same replies it loses "bandaj" (it becomes "Did you mean bandage?") and nothing else in the 102.
+- Several messages at a time in the loop: four at once took about 8 s each, so twice the throughput in a burst, but it takes the Ollama slots `/next` uses.
+- On a CPU-only laptop the gain was not measured: the reply is half as long and no message pays for three calls, so about half of 36 s is the estimate.

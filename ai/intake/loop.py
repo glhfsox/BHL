@@ -93,10 +93,12 @@ def tick(db: sqlite3.Connection, chat: Chat = ollama_chat, max_tries: int = 5, s
                 storage.mark_failed(db, rid, "; ".join(result.errors))
                 log.warning("inbox %s failed: %s", rid, result.errors)
             else:
-                last = storage.last_place(db, result.request["sender"], row["received_at"], last_place_min)
+                last = None if result.unread_place else storage.last_place(
+                    db, result.request["sender"], row["received_at"], last_place_min)
                 request = location.locate(result.request, result.extraction, landmarks, last, post)
                 try:
-                    stated = location.resolve(result.extraction, landmarks, None, post) != location.WHERE
+                    stated = result.unread_place or (
+                        location.resolve(result.extraction, landmarks, None, post) != location.WHERE)
                     saved, kind = storage.save(db, row, request, result.modes, stated, merge_window_min)
                     log.info("inbox %s -> %s %s", rid, saved, kind)
                 except (store.Refused, sqlite3.IntegrityError) as err:

@@ -126,7 +126,7 @@ An old `bhl.db` gets the new `requests` columns and the rebuilt `v_request_state
 |---|---|---|---|
 | id | TEXT PK | R-12 | intake chooses |
 | status | TEXT | open | `needs_clarification` · `open` (intake's verdict only) |
-| sender, sender_quote | TEXT | Birch-2, "this is Birch-2" | |
+| sender, sender_quote | TEXT | Birch-2, "Birch-2" | `sender_quote`: the callsign as the message has it, no words around it (#80) |
 | x_km, y_km | REAL NULL | 4.2, 6.1 | local grid, post at (0, 0); both or neither |
 | location_source | TEXT NULL | landmark | `message` · `landmark` · `last_place` · `operator` |
 | location_note | TEXT NULL | near the tree line | |
