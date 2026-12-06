@@ -1,10 +1,10 @@
 # Operator console (spdsslg) — design brief
 
-A second operator UI, built separately from the `frontend/` dashboard (SviatoslavShpylovyi) so the two can be compared. Designs were started in Stitch (`prompts.md`); the clickable prototype is https://claude.ai/artifact/2jtwAqjiyCLNDdbGFXYyR1. The app is plain **React** (web) in `frontend/operator/`; Stitch and the prototype are visual references. Keep it uncluttered: show only what the operator acts on.
+ELEOS, the project's operator UI. It started as a second UI next to the first `frontend/` dashboard (SviatoslavShpylovyi, since removed) so the two could be compared. Designs were started in Stitch (`prompts.md`); the clickable prototype is https://claude.ai/artifact/2jtwAqjiyCLNDdbGFXYyR1. The app is plain **React** (web) in `frontend/`; Stitch and the prototype are visual references. Keep it uncluttered: show only what the operator acts on.
 
 ## Look
 
-Same design language as the `frontend/` dashboard, so the two compare on layout and logic, not on paint: light, grayscale only (`frontend/src/styles.css` tokens), Alliance No.1/No.2 (Inter as stand-in), 4 px radius, black nav rail, request state by glyph SHAPE (open ● circle, in progress ◆ diamond, needs clarification ▲ triangle, closed □ hollow square), attention dot, HELD tag, count pill for a shared spot, post square, landmark diamond.
+Same design language as the first dashboard had, so the two compared on layout and logic, not on paint: light, grayscale only (`frontend/src/styles.css`), Alliance No.1/No.2 (Inter as stand-in), 4 px radius, black nav rail, request state by glyph SHAPE (open ● circle, in progress ◆ diamond, needs clarification ▲ triangle, closed □ hollow square), attention dot, HELD tag, count pill for a shared spot, post square, landmark diamond.
 
 ## Navigation
 

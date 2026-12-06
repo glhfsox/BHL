@@ -1,5 +1,4 @@
-// Read-only mapping of the SQLite store (contracts/data/store.md#reading) onto the console's types.
-// Ported from frontend/src/monitor/sqlite-source.ts (ELEOS). Never writes.
+// Read-only mapping of the SQLite store (contracts/data/store.md#reading) onto the console's types. Never writes.
 import type { DatabaseSync } from "node:sqlite";
 
 import type { AgentStatus, CatalogItem, DroneRow, FailedInboxRow, OpenProposal, ProposalCheck, Snapshot, SpoolTypeRow } from "../src/lib/api";

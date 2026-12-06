@@ -53,6 +53,6 @@ The operator approval in S04 is historical fixture data. If a separate end-to-en
 ## Source material
 
 - [Project overview](../OVERVIEW.md#1-what-we-build) for the request lifecycle and local architecture.
-- [Dashboard route](../frontend/src/routes/index.tsx) for URL selections and [fictional exercise data](../frontend/src/monitor/fixture.ts) for the request, audit, and report details.
-- [Request details](../frontend/src/components/monitor/RequestDetails.tsx), [records](../frontend/src/components/monitor/RecordsTabs.tsx), and [snapshot source](../frontend/src/monitor/source.ts) for screen labels and the stale demo.
+- [Page layout](../frontend/src/App.tsx) and [demo data](../frontend/src/lib/demo.ts) for the request, audit, and report details.
+- [Request details](../frontend/src/components/Details.tsx), [proposal card](../frontend/src/components/ProposalCard.tsx), and [store snapshot](../frontend/server/snapshot.ts) for screen labels and the stale demo.
 - [Pausanias, *Description of Greece* 1.17.1](https://www-current.chs.harvard.edu/description-of-greece-a-pausanias-reader/) for Eleos as the Greek personification of mercy.
