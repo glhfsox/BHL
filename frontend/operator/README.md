@@ -30,7 +30,7 @@ The console reads the store through its own local API (`server/`, a Vite plugin:
 - [x] Replace `src/lib/demo.ts` with reads from the store views (`v_request_state`, `v_item_needs`, `v_flights_live`, `events`, `inbox`; [contracts/data/store.md](../../contracts/data/store.md#reading)). Do not recompute needed / delivered / in flight: take them from `v_item_needs`.
 - [x] Refresh: a change in the store shows within 5 s (B1). If the file can't be read, keep the last data and mark it stale; the header now says "Live · demo data" with a fixed time.
 - [ ] KB values are hard-coded: scoring (`KB` in `queue.ts`), spool lengths (`SPOOL_REACH`), loss limit (`FlightReport.tsx`), post at (0, 0), landmarks (`LANDMARKS`). Read them from `kb_params`, `urgency_levels`, `spool_types` and `landmarks`.
-- [ ] Proposal card text and the "all 7 checks pass" line are fixed strings: take them from the open `proposal_made` event (it carries the card text and the checks; [contracts/ai/events.md](../../contracts/ai/events.md#from-a-ui-71)).
+- [x] Proposal card text and the "all 7 checks pass" line are fixed strings: take them from the open `proposal_made` event (it carries the card text and the checks; [contracts/ai/events.md](../../contracts/ai/events.md#from-a-ui-71)).
 
 ### 2. Buttons that do nothing yet
 | Button | Where | Should call |
@@ -43,8 +43,8 @@ The console reads the store through its own local API (`server/`, a Vite plugin:
 - [x] Edit / merge / cancel a request (#84): `RequestEdit.tsx`.
 - [x] Ask for proposals (`ai/run-cli.sh next`, same as `/next`): a button near the queue, then show the proposal on its request.
 - [x] Release a held request (`ai/run-cli.sh release R-08`) and Hold (#82).
-- [ ] Split + approve the clear part of a `needs_clarification` request (#40): `decide` with `approve` does it when the card showed `needs_clarification`.
-- [ ] Answer a clarification (place or quantity) from the UI: open question in #72.
+- [x] Split + approve the clear part of a `needs_clarification` request (#40): `decide` with `approve` does it when the card showed `needs_clarification`.
+- [x] Answer a clarification (place or quantity) from the UI (#72): Edit request (`store.edit_request`, #84).
 - [x] Drone status ready / unavailable (`ai/run-cli.sh drone …`): no drone list on the page yet.
 
 ### 4. Missing views
