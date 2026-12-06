@@ -39,7 +39,7 @@ async function middleware(req: IncomingMessage, res: ServerResponse, next: () =>
   }
 }
 
-/** Local API for the console: /api/snapshot, /api/decide, /api/edit-request. */
+/** Local API for the console: /api/snapshot, /api/decide, /api/edit-request, /api/recover-inbox, /api/agent. */
 export function operatorApi(): Plugin {
   return {
     name: "operator-api",

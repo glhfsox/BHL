@@ -59,6 +59,24 @@ export interface Snapshot {
   catalog: CatalogItem[];
   drones: DroneRow[];
   spoolTypes: SpoolTypeRow[];
+  /** inbox rows with status failed, oldest first: for the Recover form (#55). */
+  failedInbox: FailedInboxRow[];
+  /** the dispatch agent round started from this console (ai/run-cli.sh next). */
+  agent: AgentStatus;
+}
+
+export interface FailedInboxRow {
+  id: number;
+  text: string;
+  error: string | null;
+  receivedAt: string; // ISO UTC
+}
+
+export interface AgentStatus {
+  /** a `run-cli.sh next` started by this server is still running (it waits for decisions). */
+  roundRunning: boolean;
+  /** last lines it printed, newest last (at most 40). */
+  lastOutput: string[];
 }
 
 export type Decision = "approve" | "skip" | "drone_unavailable" | "hold" | "other";
@@ -93,7 +111,7 @@ export type EditRequestBody =
   | { action: "merge"; request_id: string; into: string }
   | { action: "cancel"; request_id: string; reason_text: string };
 
-/** Reply of both POST endpoints: the store CLI's JSON as is. HTTP status: 200 ok, 404 unknown_*, 409 refused/already_decided, 422 bad_*, 503 store_unavailable. */
+/** Reply of the store POST endpoints: the store CLI's JSON as is. HTTP status: 200 ok, 404 unknown_*, 409 refused/already_decided, 422 bad_*, 503 store_unavailable. */
 export interface StoreReply {
   ok?: boolean;
   error?: string;
@@ -102,7 +120,36 @@ export interface StoreReply {
   new_request_id?: string;
   unchanged?: string;
   request_id?: string;
+  /** recover-inbox: the request that was created or updated. */
+  requestId?: string;
   state?: string;
+}
+
+/** POST /api/recover-inbox body: the server translates it to the store's recover-inbox JSON (mode, requestId, xKm, yKm; contracts/data/store.md, #55). Reply: {requestId, request_id} or {error, message}. */
+export interface RecoverInboxBody {
+  inboxId: number;
+  /** "new" makes a new request; an existing request id records a repeat into it. */
+  target: "new" | string;
+  sender?: string;
+  items: { sku: string; quantity: number | null }[];
+  place?: { x_km: number; y_km: number; note?: string };
+  casualties?: number;
+}
+
+/** Agent commands, run through ai/run-cli.sh (same as the IDE's /next, /outcome, /release, /drone) or the store (hold). */
+export type AgentCommand =
+  | { command: "next" }
+  | { command: "outcome"; flight_id: string; outcome: "delivered" | "lost" | "returned"; cause?: string }
+  | { command: "release"; request_id: string }
+  | { command: "hold"; request_id: string; reason_text: string }
+  | { command: "drone"; drone_id: string; status: "ready" | "maintenance"; reason?: string };
+
+/** Reply of POST /api/agent: ok + the text the IDE chat would show (next: started, returns at once). */
+export interface AgentReply {
+  ok: boolean;
+  text?: string;
+  error?: string; // round_running, refused, bad_command, agent_unavailable
+  message?: string;
 }
 
 async function post(path: string, body: unknown): Promise<StoreReply> {
@@ -116,6 +163,9 @@ async function post(path: string, body: unknown): Promise<StoreReply> {
 
 export const decide = (body: DecideBody) => post("/api/decide", body);
 export const editRequest = (body: EditRequestBody) => post("/api/edit-request", body);
+
+export const recoverInbox = (body: RecoverInboxBody) => post("/api/recover-inbox", body);
+export const agent = (body: AgentCommand) => post("/api/agent", body) as Promise<AgentReply & StoreReply>;
 
 export async function fetchSnapshot(): Promise<Snapshot> {
   const res = await fetch("/api/snapshot");

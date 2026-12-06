@@ -2,7 +2,7 @@
 // Ported from frontend/src/monitor/sqlite-source.ts (ELEOS). Never writes.
 import type { DatabaseSync } from "node:sqlite";
 
-import type { CatalogItem, DroneRow, OpenProposal, ProposalCheck, Snapshot, SpoolTypeRow } from "../src/lib/api";
+import type { AgentStatus, CatalogItem, DroneRow, FailedInboxRow, OpenProposal, ProposalCheck, Snapshot, SpoolTypeRow } from "../src/lib/api";
 import type {
   Extracted, FlightCard, HistoryEntry, InboxMessage, Need, RadioMessage, Request, RequestState, Urgency,
 } from "../src/lib/types";
@@ -455,10 +455,24 @@ function readInbox(db: DatabaseSync, senders: Map<string, string>): InboxMessage
     });
 }
 
+/** Failed inbox rows, oldest first, at most 50: input of the Recover form (#55). */
+function readFailedInbox(db: DatabaseSync): FailedInboxRow[] {
+  return tryAll(db, "SELECT id, text, error, received_at FROM inbox WHERE status = 'failed' ORDER BY id LIMIT 50").map((r) => ({
+    id: Number(r["id"]),
+    text: String(r["text"] ?? ""),
+    error: str(r["error"]),
+    receivedAt: iso(r["received_at"]),
+  }));
+}
+
 // --- public API ----------------------------------------------------------------------
 
 /** Maps an open store connection onto a snapshot. */
-export function readSnapshot(db: DatabaseSync, now: number = Date.now()): Snapshot {
+export function readSnapshot(
+  db: DatabaseSync,
+  now: number = Date.now(),
+  agent: AgentStatus = { roundRunning: false, lastOutput: [] },
+): Snapshot {
   const defs = readItems(db);
   const spoolTypes: SpoolTypeRow[] = tryAll(db, "SELECT type_id, length_km FROM spool_types ORDER BY length_km").map((s) => ({
     id: String(s["type_id"]),
@@ -485,5 +499,7 @@ export function readSnapshot(db: DatabaseSync, now: number = Date.now()): Snapsh
     catalog,
     drones,
     spoolTypes,
+    failedInbox: readFailedInbox(db),
+    agent,
   };
 }

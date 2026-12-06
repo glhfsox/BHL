@@ -157,3 +157,36 @@ h3 { margin: 0 0 6px; font-size: 15px; }
 .req-edit input, .req-edit select { height: 28px; border: 1px solid var(--border); border-radius: var(--radius); padding: 0 6px; font: inherit; }
 .req-edit input[type="number"] { width: 80px; }
 .re-error { color: #b00020; font-weight: 600; margin: 4px 0; }
+
+/* AgentPanel */
+.agent-panel { padding-bottom: 8px; }
+.ap-ask { height: 32px; padding: 0 12px; }
+.ap-ask:disabled { opacity: 0.5; cursor: not-allowed; }
+.ap-info { margin: 6px 0; font-weight: 600; }
+.ap-error { margin: 6px 0; color: #8a1c1c; font-weight: 600; }
+.ap-proposals { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.ap-log { font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: #f4f4f4; border-radius: var(--radius); padding: 8px; max-height: 220px; overflow: auto; white-space: pre-wrap; }
+.ap-form { display: grid; gap: 6px; margin-top: 8px; }
+.ap-form input, .ap-form select { height: 28px; border: 1px solid var(--border); border-radius: var(--radius); padding: 0 6px; font: inherit; }
+
+/* RecoverInbox + Drones */
+.failed-inbox { padding: 0 16px 12px; display: grid; gap: 8px; }
+.failed-inbox h3, .drones h3 { margin: 0; font-size: 13px; }
+.fi-row { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; }
+.fi-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.fi-text { font-weight: 600; }
+.recover { display: grid; gap: 8px; margin-top: 8px; }
+.recover fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; justify-items: start; }
+.recover label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+.recover input, .recover select, .dr-ask input { height: 28px; border: 1px solid var(--border); border-radius: var(--radius); padding: 0 6px; font: inherit; }
+.recover input[type="number"] { width: 90px; }
+.rc-row { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.rc-text { margin: 0; padding-left: 8px; border-left: 3px solid var(--border); white-space: pre-wrap; }
+.rc-err-note { margin: 0; color: var(--muted); }
+.rc-error, .dr-error { color: #b00020; font-weight: 600; margin: 0; }
+.rc-ok, .dr-info { font-weight: 600; margin: 0; }
+.rc-actions { display: flex; gap: 8px; }
+.drones ul { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 4px; }
+.drones li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.dr-ask { display: inline-flex; gap: 6px; }
+.drones button:disabled, .recover button:disabled { opacity: 0.5; cursor: not-allowed; }

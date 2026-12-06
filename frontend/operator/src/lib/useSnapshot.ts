@@ -15,6 +15,8 @@ function demoSnapshot(): Snapshot {
     catalog: [],
     drones: [],
     spoolTypes: [],
+    failedInbox: [],
+    agent: { roundRunning: false, lastOutput: [] },
   };
 }
 

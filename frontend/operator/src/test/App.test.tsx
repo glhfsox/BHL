@@ -48,7 +48,8 @@ describe("App", () => {
 
   it("falls back to demo data when the API fails", () => {
     render(<App />);
-    expect(screen.getByText(/Demo data/)).toBeTruthy();
+    expect(screen.getAllByText(/Demo data/).length).toBeGreaterThan(0);
+    expect(screen.getByRole("banner").textContent).toMatch(/Demo data/);
   });
 
   it("does not show a score", () => {

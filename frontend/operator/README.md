@@ -23,7 +23,7 @@ One page, top to bottom:
 
 ## Status: what is not done yet
 
-The console reads the store through its own local API (`server/`, a Vite plugin: `GET /api/snapshot` every 3 s, `POST /api/decide`, `POST /api/edit-request`, both calling `python3 -m store …` with the shared `BHL_DB_PATH`). Without a readable store it shows the demo data. Pick an item, put your login next to it in a PR, and keep this list current.
+The console reads the store through its own local API (`server/`, a Vite plugin: `GET /api/snapshot` every 3 s, `POST /api/decide`, `POST /api/edit-request`, `POST /api/recover-inbox`, `POST /api/agent` (next, outcome, release, hold, drone through `ai/run-cli.sh`; next needs `ai/.venv` and Ollama, or `DISPATCH_SCRIPT` set when starting `npm run dev`), calling `python3 -m store …` with the shared `BHL_DB_PATH`). Without a readable store it shows the demo data. Pick an item, put your login next to it in a PR, and keep this list current.
 
 ### 1. Data (blocks most of the rest)
 - [x] **Decide how the browser gets the store.** Done: (a), `server/` in this folder. The app is client-only; SQLite must be read on the machine. Options: (a) a small Node server (or Vite middleware) in `frontend/operator/` using `node:sqlite` read-only, like `frontend/src/monitor/sqlite-source.ts`; (b) reuse the ELEOS server functions. Same `BHL_DB_PATH` as everyone else.
@@ -36,16 +36,16 @@ The console reads the store through its own local API (`server/`, a Vite plugin:
 | Button | Where | Should call |
 |---|---|---|
 | ~~**Approve** / **Reject…**~~ | details → Agent proposal | done: `ProposalCard.tsx`, also Edit then approve (#85) |
-| **Delivered / Lost… / Returned** (disabled) | flight report of an overdue flight | `ai/run-cli.sh outcome …` (same as `/outcome`) |
-| **Recover…** | messages, failed rows | a form → `python -m store recover-inbox` (#55); ELEOS has one to copy from (`frontend/src/monitor/recover-inbox.server.ts`) |
+| ~~**Delivered / Lost… / Returned**~~ | flight report | done: `POST /api/agent` outcome |
+| ~~**Recover…**~~ | messages, failed rows | done: `RecoverInbox.tsx`, `POST /api/recover-inbox` |
 
 ### 3. Actions with no button yet
 - [x] Edit / merge / cancel a request (#84): `RequestEdit.tsx`.
-- [ ] Ask for proposals (`ai/run-cli.sh next`, same as `/next`): a button near the queue, then show the proposal on its request.
-- [ ] Release a held request (`ai/run-cli.sh release R-08`) and Hold (#82).
+- [x] Ask for proposals (`ai/run-cli.sh next`, same as `/next`): a button near the queue, then show the proposal on its request.
+- [x] Release a held request (`ai/run-cli.sh release R-08`) and Hold (#82).
 - [ ] Split + approve the clear part of a `needs_clarification` request (#40): `decide` with `approve` does it when the card showed `needs_clarification`.
 - [ ] Answer a clarification (place or quantity) from the UI: open question in #72.
-- [ ] Drone status ready / unavailable (`ai/run-cli.sh drone …`): no drone list on the page yet.
+- [x] Drone status ready / unavailable (`ai/run-cli.sh drone …`): no drone list on the page yet.
 
 ### 4. Missing views
 - [ ] Closed requests (today) are not listed; only R-11 shows on the map.
