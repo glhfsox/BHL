@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { FLIGHT_STATUS_LABEL, attentionFor, itemBreakdown } from "@/monitor/derive";
-import { createSqliteSource, readSnapshot } from "@/monitor/sqlite-source";
+import { createSqliteSource, readOpenProposals, readSnapshot } from "@/monitor/sqlite-source";
 
 const SCHEMA = readFileSync(resolve(__dirname, "../../../data/store/store/schema.sql"), "utf8");
 
@@ -320,5 +320,93 @@ describe("createSqliteSource", () => {
     const second = await source.load();
     expect(second.freshness.state).toBe("stale");
     expect(second.snapshot).toBe(first.snapshot);
+  });
+});
+
+describe("open proposals", () => {
+  const checks = [
+    { check: "weight", ok: true, used: 2.38, limit: 3.0, unit: "kg" },
+    { check: "battery", ok: true, used: 14.8, limit: 19.2, unit: "km" },
+    { check: "fiber", ok: false, used: 11.0, limit: 10.0, unit: "km" },
+    { check: "stock", ok: false, short: { bandage: 2 } },
+    { check: "need", ok: false, over: { water_l: 1 } },
+    { check: "drone", ok: true, status: "ready" },
+    { check: "request", ok: true, state: "open", held: false },
+  ];
+  const proposal = (round: string, attempt: number, drone: string) =>
+    JSON.stringify({
+      round_id: round,
+      attempt,
+      proposal: {
+        request_id: "R-1",
+        drone_id: drone,
+        spool_type_id: "spool-10km",
+        items: { bandage: 5 },
+      },
+      score: { total: 127.5, terms: [] },
+      distance_km: 7.4,
+      cargo_kg: 1.48,
+      checks,
+      card: "NEXT DELIVERY",
+    });
+
+  it("returns only the newest proposal of a round that is still open", () => {
+    const path = join(dir, "proposals.db");
+    const db = new DatabaseSync(path);
+    db.exec(FOREIGN_TABLES);
+    db.exec(SCHEMA);
+    const insert = db.prepare(
+      "INSERT INTO events (type, request_id, payload, at, prev_hash, hash) VALUES (?, ?, ?, ?, 'p', ?)",
+    );
+    const rows: [string, string | null, string, string][] = [
+      ["round_started", null, '{"round_id": "A"}', "2026-12-05T11:00:00Z"],
+      ["proposal_made", "R-1", proposal("A", 1, "D-1"), "2026-12-05T11:00:01Z"],
+      ["proposal_rejected", "R-1", '{"round_id": "A", "attempt": 1}', "2026-12-05T11:00:05Z"],
+      ["proposal_made", "R-1", proposal("A", 2, "D-2"), "2026-12-05T11:00:09Z"],
+      ["round_started", null, '{"round_id": "B"}', "2026-12-05T11:01:00Z"],
+      ["proposal_made", "R-1", proposal("B", 1, "D-1"), "2026-12-05T11:01:01Z"],
+      ["round_ended", null, '{"round_id": "B", "state": "cancelled"}', "2026-12-05T11:01:30Z"],
+    ];
+    rows.forEach(([type, rid, payload, at], i) => insert.run(type, rid, payload, at, `h${i}`));
+    db.close();
+
+    const ro = new DatabaseSync(path, { readOnly: true });
+    let proposals;
+    try {
+      proposals = readSnapshot(ro).proposals;
+    } finally {
+      ro.close();
+    }
+    expect(proposals).toHaveLength(1);
+    const p = proposals[0];
+    expect(p).toMatchObject({
+      id: 4,
+      requestId: "R-1",
+      at: "2026-12-05T11:00:09Z",
+      roundId: "A",
+      attempt: 2,
+      droneId: "D-2",
+      spoolTypeId: "spool-10km",
+      items: { bandage: 5 },
+      scoreTotal: 127.5,
+      distanceKm: 7.4,
+      cargoKg: 1.48,
+      card: "NEXT DELIVERY",
+    });
+    expect(p.checks.map((c) => [c.check, c.ok, c.detail])).toEqual([
+      ["weight", true, "2.38 / 3 kg"],
+      ["battery", true, "14.8 / 19.2 km"],
+      ["fiber", false, "11 / 10 km"],
+      ["stock", false, "short: bandage 2"],
+      ["need", false, "over: water_l 1"],
+      ["drone", true, "ready"],
+      ["request", true, "open"],
+    ]);
+  });
+
+  it("is empty for a store without events", () => {
+    const db = new DatabaseSync(":memory:");
+    expect(readOpenProposals(db)).toEqual([]);
+    db.close();
   });
 });
