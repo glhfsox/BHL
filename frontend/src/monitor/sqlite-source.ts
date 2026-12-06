@@ -143,6 +143,7 @@ function stateNote(
   row: Row,
   flightCount: number,
   question: string | null,
+  cancelReason?: string,
 ): string {
   const parts: string[] = [];
   const split = str(row.split_from);
@@ -162,7 +163,7 @@ function stateNote(
       `${flightCount} flight${flightCount === 1 ? "" : "s"} approved or in the air for the outstanding quantity.`,
     );
   } else if (status === "closed") {
-    parts.push("Nothing is outstanding.");
+    parts.push(cancelReason === undefined ? "Nothing is outstanding." : cancelReason);
   } else {
     parts.push(
       flightCount > 0
@@ -210,6 +211,14 @@ function readRequests(db: DatabaseSync, flights: Flight[]): ResupplyRequest[] {
     ),
     "request_id",
   );
+  // Operator cancels (store #84); old stores lack the columns, then nothing is cancelled.
+  const cancelState = new Map<string, { reason: string | null }>();
+  for (const c of tryAll(
+    db,
+    "SELECT id, cancelled_reason FROM requests WHERE cancelled_at IS NOT NULL",
+  )) {
+    cancelState.set(String(c.id), { reason: str(c.cancelled_reason) });
+  }
   const flightCount = new Map<string, number>();
   for (const f of flights) {
     if (f.status === "approved" || f.status === "in_flight" || f.status === "overdue") {
@@ -291,12 +300,21 @@ function readRequests(db: DatabaseSync, flights: Flight[]): ResupplyRequest[] {
       unclearItems,
       held: Boolean(r.held),
       heldReason: r.held ? str(r.held_reason) : null,
+      ...(cancelState.get(id)
+        ? { cancelled: true, cancelReason: cancelState.get(id)?.reason ?? null }
+        : {}),
+      ...(r.casualties === null || r.casualties === undefined
+        ? {}
+        : { casualties: Number(r.casualties) }),
       evidence,
       stateNote: stateNote(
         status,
         r,
         flightCount.get(id) ?? 0,
         str(firstUnclear?.question) ?? clarificationText,
+        cancelState.has(id)
+          ? `Cancelled by the operator${cancelState.get(id)?.reason ? `: ${cancelState.get(id)?.reason}` : ""}.`
+          : undefined,
       ),
     };
     if (status === "needs_clarification" || clarificationText) {
@@ -373,6 +391,7 @@ function readFlights(db: DatabaseSync): Flight[] {
 
 function auditKind(type: string): AuditKind {
   if (type === "request_released" || type === "request_held") return "decision";
+  if (type === "request_cancelled") return "edit";
   if (type.includes("clarif")) return "clarification";
   if (type.startsWith("request_") || type === "store_seeded") return "request";
   if (type.startsWith("inbox") || type.startsWith("message")) return "message";
@@ -388,6 +407,7 @@ function auditSource(type: string, payload: Record<string, unknown>): string {
   }
   if (type.startsWith("flight_")) return "Flight simulator";
   if (type.startsWith("request_released") || type.startsWith("request_held")) return "Operator";
+  if (type === "request_cancelled") return "Operator";
   if (type.startsWith("request_"))
     return payload["source"] === "operator" ? "Operator" : "Agent · intake";
   if (type.startsWith("proposal_") || type.startsWith("round_")) return "Agent · dispatch";
@@ -430,7 +450,23 @@ function auditSummary(
     case "request_created":
       return `Request ${r} created.`;
     case "request_updated":
+      if (p.source === "operator") {
+        const changed = Array.isArray(p.changed) ? p.changed.map(String).join(", ") : "";
+        const merged = Array.isArray(p.merged_from)
+          ? ` Merged from ${p.merged_from.join(", ")}.`
+          : "";
+        const why =
+          typeof p.reason_text === "string" && p.reason_text ? ` Reason: ${p.reason_text}.` : "";
+        return `Operator edited ${r}${changed ? ` (${changed})` : " (confirmed as is)"}.${merged}${why}`;
+      }
       return `Request ${r} updated from a new message.`;
+    case "request_cancelled": {
+      const into =
+        typeof p.merged_into === "string" && p.merged_into ? ` Merged into ${p.merged_into}.` : "";
+      const why =
+        typeof p.reason_text === "string" && p.reason_text ? ` Reason: ${p.reason_text}.` : "";
+      return `Request ${r} cancelled by the operator.${into}${why}`;
+    }
     case "request_split":
       return `Request ${r} split: unclear items moved to ${p.new_request_id ?? "a new request"}.`;
     case "request_held":
@@ -647,6 +683,9 @@ export function readSnapshot(db: DatabaseSync): Snapshot {
     audit: readAudit(db),
     map: readMap(db),
     inbox: readInbox(db),
+    catalog: tryAll(db, "SELECT sku, name, unit FROM items ORDER BY name, sku").map((row) =>
+      itemDef(String(row["sku"]), str(row["name"]), str(row["unit"])),
+    ),
     proposals: readOpenProposals(db),
     fleet: readFleet(db),
     spools: readSpools(db),

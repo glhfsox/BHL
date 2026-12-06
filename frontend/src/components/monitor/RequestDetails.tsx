@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import {
   FLIGHT_STATUS_COLOR,
@@ -10,6 +10,7 @@ import {
   statusTextClass,
 } from "./bits";
 import { ProposalPanel } from "./ProposalCard";
+import { RequestEditForm } from "./RequestEditForm";
 import { cn } from "@/lib/utils";
 import {
   FLIGHT_STATUS_LABEL,
@@ -71,6 +72,7 @@ export function RequestDetails({
   refresh: () => Promise<unknown>;
   stale: boolean;
 }) {
+  const [editing, setEditing] = useState(false);
   const proposals = snapshot.proposals.filter((p) => p.requestId === request.id);
   const itemName = (sku: string) => request.items.find((i) => i.key === sku)?.name ?? sku;
   const flights = snapshot.flights.filter((flight) => flight.requestId === request.id);
@@ -115,6 +117,29 @@ export function RequestDetails({
             )}
           </p>
         </div>
+
+        {editing ? (
+          <RequestEditForm
+            key={request.id}
+            snapshot={snapshot}
+            request={request}
+            refresh={refresh}
+            stale={stale}
+            onClose={() => setEditing(false)}
+          />
+        ) : (
+          request.status !== "closed" && (
+            <div className="border-b border-border px-3 py-2">
+              <button
+                type="button"
+                className="rounded border border-border px-3 py-1 font-semibold hover:bg-accent"
+                onClick={() => setEditing(true)}
+              >
+                Edit
+              </button>
+            </div>
+          )
+        )}
 
         <ProposalPanel
           key={request.id}
