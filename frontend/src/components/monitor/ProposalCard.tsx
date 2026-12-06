@@ -179,12 +179,17 @@ export function ProposalPanel({
           text = `Rejected (${label}).`;
           if (result.unchanged) text += ` ${result.unchanged}`;
         }
+      } else if (result.error === "already_decided") {
+        text = `Already decided elsewhere (${result.message ?? "proposal closed"}).`;
+      } else if (response.status === 409) {
+        // An approve refusal: the store wrote proposal_refused and the agent proposes again.
+        text = `Flight refused: ${result.message ?? result.error}. The agent will propose again.`;
+      } else if (response.status === 404) {
+        text = "This proposal is no longer open.";
+      } else if (response.status === 503) {
+        text = "The store is busy or unavailable. Try again.";
       } else {
-        text =
-          result.message ||
-          (response.status === 409 || response.status === 404
-            ? "This proposal is no longer open."
-            : "The decision could not be saved.");
+        text = result.message || "The decision could not be saved.";
       }
       setNotice({ text, error: !response.ok });
     } catch {
