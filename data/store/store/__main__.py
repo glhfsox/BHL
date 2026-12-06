@@ -1,10 +1,11 @@
-"""python -m store init [--seed FILE] | verify | recover-inbox | decide"""
+"""python -m store init [--seed FILE] | verify | recover-inbox | decide | edit-request"""
 import argparse
 import json
 import sqlite3
 import sys
 
 from .db import connect, init_db, verify_chain
+from .edit import cancel_request, edit_request, merge_request
 from .manual import recover_failed_inbox
 from .ops import Refused, decide, load_json, seed
 
@@ -17,18 +18,41 @@ def main():
     sub.add_parser("verify", help="check the event hash chain")
     sub.add_parser("recover-inbox", help="save an operator's request from JSON on stdin")
     sub.add_parser("decide", help="record the operator's decision on an open proposal from JSON on stdin (via: ui)")
+    sub.add_parser("edit-request", help="edit, merge or cancel a request from JSON on stdin (via: ui)")
     a = p.parse_args()
     conn = connect()
     if a.cmd == "decide":
         try:
             body = json.load(sys.stdin)
-            out = decide(conn, body.get("proposal_id"), body.get("decision"), body.get("reason_text", ""), via="ui")
+            out = decide(conn, body.get("proposal_id"), body.get("decision"), body.get("reason_text", ""), via="ui",
+                         changes=body.get("changes"))
             print(json.dumps({"ok": True, **out}))
         except Refused as exc:
             print(json.dumps({"error": exc.reason, "message": exc.detail}))
         except (json.JSONDecodeError, AttributeError):  # not JSON, or not an object
             print(json.dumps({"error": "bad_json"}))
         except sqlite3.Error as exc:  # busy for too long, or not initialised: nothing was written
+            print(json.dumps({"error": "store_unavailable", "message": str(exc)}))
+        return
+    if a.cmd == "edit-request":
+        try:
+            body = json.load(sys.stdin)
+            action, rid = body.get("action"), body.get("request_id")
+            if action == "edit":
+                out = edit_request(conn, rid, body.get("changes", {}), via="ui", reason_text=body.get("reason_text", ""))
+            elif action == "merge":
+                out = merge_request(conn, rid, body.get("into"), via="ui")
+            elif action == "cancel":
+                out = cancel_request(conn, rid, body.get("reason_text"), via="ui")
+            else:
+                print(json.dumps({"error": "bad_action"}))
+                return
+            print(json.dumps({"ok": True, **({"request_id": rid} if action == "cancel" else {}), **out}))
+        except Refused as exc:
+            print(json.dumps({"error": exc.reason, "message": exc.detail}))
+        except (json.JSONDecodeError, AttributeError):
+            print(json.dumps({"error": "bad_json"}))
+        except sqlite3.Error as exc:
             print(json.dumps({"error": "store_unavailable", "message": str(exc)}))
         return
     if a.cmd == "recover-inbox":

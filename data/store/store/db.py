@@ -33,10 +33,16 @@ def connect(path=None):
 
 
 def init_db(conn):
-    conn.executescript(SCHEMA.read_text(encoding="utf-8"))
     # Columns added after a file was created: CREATE TABLE IF NOT EXISTS skips them.
-    if "split_from" not in {r["name"] for r in conn.execute("PRAGMA table_info(requests)")}:
-        conn.execute("ALTER TABLE requests ADD COLUMN split_from TEXT REFERENCES requests(id)")
+    # Added before the views are rebuilt, so a view never names a column that is missing.
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(requests)")}
+    if have:
+        for column, ddl in (("split_from", "TEXT REFERENCES requests(id)"), ("cancelled_at", "TEXT"),
+                            ("cancelled_reason", "TEXT"), ("merged_into", "TEXT REFERENCES requests(id)")):
+            if column not in have:
+                conn.execute(f"ALTER TABLE requests ADD COLUMN {column} {ddl}")
+    conn.execute("DROP VIEW IF EXISTS v_request_state")  # CREATE VIEW IF NOT EXISTS would keep an old definition
+    conn.executescript(SCHEMA.read_text(encoding="utf-8"))
 
 
 @contextmanager
