@@ -59,6 +59,10 @@ export default {
         const { decideProposal } = await import("./monitor/decide.server");
         return decideProposal(request, url);
       }
+      if (url.pathname === "/api/edit-request") {
+        const { editRequest } = await import("./monitor/edit-request.server");
+        return editRequest(request, url);
+      }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);

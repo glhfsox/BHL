@@ -2,7 +2,7 @@ export type RequestStatus = "open" | "in_progress" | "needs_clarification" | "cl
 /** Exactly the store's flights.status values (contracts/data/store.md). */
 export type FlightStatus = "approved" | "in_flight" | "overdue" | "delivered" | "returned" | "lost";
 export type AuditKind =
-  "message" | "request" | "clarification" | "decision" | "flight" | "report" | "status";
+  "message" | "request" | "clarification" | "decision" | "flight" | "report" | "status" | "edit";
 
 export interface ItemDef {
   key: string;
@@ -91,6 +91,11 @@ export interface ResupplyRequest {
   /** On hold (hold_request): a state of its own, separate from `status`. */
   held: boolean;
   heldReason: string | null;
+  /** Cancelled by the operator (a merge counts): the request is closed and leaves the queue. */
+  cancelled?: boolean;
+  cancelReason?: string | null;
+  /** Casualties as the store has them; null when unknown. */
+  casualties?: number | null;
   evidence: EvidenceField[];
   /** The agent's own one-line explanation of the current state. */
   stateNote: string;
@@ -180,6 +185,8 @@ export interface Snapshot {
   audit: AuditEvent[];
   map: MapFrame;
   inbox: InboxBacklog;
+  /** Every item the store knows (items table); used by the request edit form. */
+  catalog?: ItemDef[];
   /** Open agent proposals, oldest first. */
   proposals: OpenProposal[];
   failedInbox?: {
