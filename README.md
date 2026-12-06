@@ -83,3 +83,41 @@ One MacBook (Apple M5, 16 GB), `qwen3:8b` on Ollama, no network.
 | Numbers set by the model | **0** |
 
 Details: [ai/eval/results.md](ai/eval/results.md) · design and limits: [OVERVIEW.md](OVERVIEW.md).
+
+## The dataset
+
+The radio messages are generated, not recorded: [data/generator/gen.py](data/generator/gen.py) builds each one
+from templates (call sign, place, wounded, items, radio noise), with no model involved. So the right answer for
+every message is known exactly, down to the words each value is read from. The same seed gives the same messages.
+
+[labelled_messages.json](data/generator/labelled_messages.json) holds 60 of them with their labels: 42 to work
+on prompts and 18 held out, used only to report accuracy.
+
+| Kind | Messages | What it is |
+|---|---|---|
+| clear | 25 | call sign, items with quantities, usually a place and the wounded |
+| noisy | 14 | `...`, `[static]`, a cut start, lower case, a misspelt item, a lost call sign or place |
+| incomplete | 10 | no place, or an item without a quantity ("a few dressings"): must end in a question |
+| repeat | 11 | the same sender again: asks for more, corrects a number, or gives the place |
+
+Places are landmarks ("at the water tower"), grid references ("grid 4.2 6.1"), offsets ("2 km south-west of the
+tree line") and places nobody knows ("behind the old barn"). Items are the four in the catalog under their slang
+names ("TQs", "mags") and, in 22 cases, things the catalog does not have ("batteries", "splints"). Of the 60
+messages, 15 can be served as they are, 34 must end in a question, and 11 are repeats that depend on an earlier one.
+
+One record:
+
+> Cedar-6 here, 2 km south-west of the tree line, 1 casualties [static] need 4 mags [static] twelve litres of water
+
+| Label | Value | Quote |
+|---|---|---|
+| Sender | Cedar-6 | "Cedar-6 here" |
+| Place | landmark `tree line`, 2 km, SW | "2 km south-west of the tree line" |
+| Wounded | 1 | "1 casualties" |
+| Items | 4 × 5.56 ammunition · 12 × water | "4 mags" · "twelve litres of water" |
+| Expected status | `open` | |
+
+The same generator feeds the live system (`gen.py live`). Regenerate the file with
+`python3 data/generator/gen.py dataset`; format: [contracts/data/labelled-messages.md](contracts/data/labelled-messages.md).
+It is templated English, not real radio traffic: accuracy on it says how the system reads these patterns, not
+how it would do in the field.
