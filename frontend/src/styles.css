@@ -31,7 +31,7 @@ h3 { margin: 0 0 6px; font-size: 15px; }
 .shell { min-height: 100vh; }
 .brand { font-weight: 700; letter-spacing: 0.12em; font-size: 15px; padding-right: 18px; margin-right: 2px; border-right: 1px solid var(--border); }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding-bottom: 24px; }
-.topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--border); }
+.topbar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--border); }
 .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: var(--muted); }
 .counter { text-underline-offset: 3px; text-decoration-color: rgba(14, 14, 14, 0.35); }
 .counter-zero { color: var(--faint); }
@@ -47,6 +47,7 @@ h3 { margin: 0 0 6px; font-size: 15px; }
 /* map row */
 .map-row { display: flex; flex-wrap: wrap; gap: 16px; padding: 0 20px; }
 .map-wrap { flex: 999 1 520px; min-width: 0; position: relative; }
+#map { scroll-margin-top: 57px; } /* selecting a request scrolls the map to just under the sticky top bar */
 .map { height: 620px; position: relative; overflow: hidden; background: #fafafa; border: 1px solid var(--border); border-radius: var(--radius); cursor: grab; touch-action: none; user-select: none; }
 .map-dragging { cursor: grabbing; }
 .map-stage { position: absolute; transition: left 0.45s ease, top 0.45s ease, transform 0.25s ease; }
