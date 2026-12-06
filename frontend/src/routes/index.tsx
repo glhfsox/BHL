@@ -115,6 +115,9 @@ function Monitor() {
   };
 
   // Attention shortcuts on the map: pick the request and show its details.
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: snapshotQueryOptions(demoState).queryKey });
+
   const focusRequest = (id: string) => {
     void update(id === selected?.id ? { req: id } : { req: id, flight: "" });
     scrollToSection("details");
@@ -133,13 +136,29 @@ function Monitor() {
         onDemoState={(state) => void update({ data: state })}
       />
       <main className="min-w-0 flex-1">
+        {snapshot.proposals.length > 0 && (
+          <section
+            aria-label="Open proposals"
+            className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-3"
+          >
+            <h2 className="font-semibold">Proposals ({snapshot.proposals.length})</h2>
+            {snapshot.proposals.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => focusRequest(p.requestId)}
+                className="rounded border border-border px-3 py-1 font-semibold hover:bg-accent"
+              >
+                {p.requestId} · {p.droneId} · attempt {p.attempt}
+              </button>
+            ))}
+          </section>
+        )}
         <FailedInbox
           inbox={snapshot.failedInbox}
           requests={snapshot.requests}
           stale={result.freshness.state === "stale"}
-          refresh={() =>
-            queryClient.invalidateQueries({ queryKey: snapshotQueryOptions(demoState).queryKey })
-          }
+          refresh={refresh}
         />
         <IntakeBacklog inbox={snapshot.inbox} />
         {!selected ? (
@@ -189,7 +208,13 @@ function Monitor() {
                 onStatusFilter={(value) => void update({ status: value })}
                 onSelect={select}
               />
-              <RequestDetails snapshot={snapshot} request={selected} onOpenFlight={openFlight} />
+              <RequestDetails
+                snapshot={snapshot}
+                request={selected}
+                onOpenFlight={openFlight}
+                stale={result.freshness.state === "stale"}
+                refresh={refresh}
+              />
             </div>
             <RecordsTabs
               snapshot={snapshot}

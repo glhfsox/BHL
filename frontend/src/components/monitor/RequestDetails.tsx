@@ -9,6 +9,7 @@ import {
   StatusGlyph,
   statusTextClass,
 } from "./bits";
+import { ProposalPanel } from "./ProposalCard";
 import { cn } from "@/lib/utils";
 import {
   FLIGHT_STATUS_LABEL,
@@ -61,11 +62,17 @@ export function RequestDetails({
   snapshot,
   request,
   onOpenFlight,
+  refresh,
+  stale,
 }: {
   snapshot: Snapshot;
   request: ResupplyRequest;
   onOpenFlight: (flightId: string) => void;
+  refresh: () => Promise<unknown>;
+  stale: boolean;
 }) {
+  const proposals = snapshot.proposals.filter((p) => p.requestId === request.id);
+  const itemName = (sku: string) => request.items.find((i) => i.key === sku)?.name ?? sku;
   const flights = snapshot.flights.filter((flight) => flight.requestId === request.id);
   const attention = attentionFor(request, snapshot.flights);
   const breakdown = itemBreakdown(request, snapshot.flights);
@@ -108,6 +115,14 @@ export function RequestDetails({
             )}
           </p>
         </div>
+
+        <ProposalPanel
+          key={request.id}
+          proposals={proposals}
+          itemName={itemName}
+          refresh={refresh}
+          stale={stale}
+        />
 
         <div className="border-b border-border px-3 py-2.5">
           <SectionTitle>Delivery status</SectionTitle>
