@@ -70,15 +70,24 @@ def test_no_place_uses_the_last_place_else_asks(ex):
     ("two klicks north-east of the tree line", (None, None, 2, "NE")),
     ("at the water tower", (None, None, None, None)),
     ("north of the tower", (None, None, None, None)),  # no distance: the tower itself, as before
+    ("grid 4.2 6.1, east side", (4.2, 6.1, None, None)),
+    ("2 km north, 1 km east of the water tower", None),  # never read as grid 2 1
+    ("2 km north of hill 203", None),
+    ("6.1 north 4.2 east", None),  # the order would be a guess
+    ("500 yards north of the tower", None),  # not 500 km
+    ("2 north of the tower", None),  # no unit
+    ("2 km from the water tower", None),  # no direction: not the tower itself
+    ("500 m from the tower's gate", None),  # the s of "tower's" is not south
 ])
 def test_read(quote, expected):
     assert read(quote) == expected
 
 
-def test_the_model_cannot_move_the_place():
-    case = FIXTURES["noisy_grid"]
-    data = {**case["expected"], "x_km": 7.0, "y_km": 3.5}  # swapped: code reads "grid 3.5 7.0" itself
-    draft = validate(case["text"], Extraction.model_validate(data), ALIASES)
+def test_swapped_grid_numbers_are_not_the_message_s_place():
+    case = FIXTURES["noisy_grid"]  # "grid 3.5 7.0"
+    draft = validate(case["text"], Extraction.model_validate({**case["expected"], "location": "grid 7.0 3.5"}), ALIASES)
+    assert draft.unread_place and draft.extraction.x_km is None
+    draft = validate(case["text"], Extraction.model_validate(case["expected"]), ALIASES)
     assert (draft.extraction.x_km, draft.extraction.y_km) == (3.5, 7.0)
 
 

@@ -7,10 +7,13 @@ import pytest
 
 from intake.aliases_stub import ALIASES
 from intake.extract import Extraction
-from intake.validate import WHO, WOUNDED, Draft, quote_in_message, quote_number, resolve_sku, validate
+from intake.location import locate
+from intake.validate import Draft, quote_in_message, quote_number, resolve_sku, validate
 
 FIXTURES = {c["id"]: c for c in json.loads((Path(__file__).parent / "fixtures" / "intake_messages.json").read_text())}
 CLEAR = FIXTURES["clear"]
+LANDMARKS = {"tree line": (4.2, 6.1), "the tree line": (4.2, 6.1), "water tower": (-2.0, 3.5),
+             "the water tower": (-2.0, 3.5)}
 
 
 def run(case: dict, **changes) -> Draft:
@@ -127,9 +130,15 @@ def test_callsign_matches_without_hyphen():
     assert isinstance(validate(text, Extraction.model_validate(data), ALIASES), Draft)
 
 
+@pytest.mark.parametrize(("changes", "field"), [({"sender": "Oak-7"}, "sender"),
+                                                 ({"casualties_quote": "five wounded"}, "casualties_quote")])
+def test_a_made_up_callsign_or_wounded_count_is_dropped_and_the_request_still_goes(changes, field):
+    result = run(CLEAR, **changes)  # nothing could answer a question about them (#72)
+    assert result.request[field] is None and result.request["status"] == "open"
+    assert result.request["casualties"] == (2 if field == "sender" else None)
+
+
 @pytest.mark.parametrize(("changes", "question"), [
-    ({"sender": "Oak-7"}, WHO),
-    ({"casualties_quote": "five wounded"}, WOUNDED),
     ({"item0": {"name": "splints", "quote": "two splints"}}, "What is 'splints'?"),  # nothing of it is in the message
     ({"item0": {"quote": "seven tourniquets"}}, "How many tourniquets?"),  # the item is there, that number is not
     ({"item0": {"name": "tourniquet", "quote": "four litres of water"}}, "How many tourniquet?"),  # another's number
@@ -153,6 +162,17 @@ def test_add_without_its_words_in_the_message_is_set(mode_quote):
     assert result.modes["tourniquet"] == "set" and result.request["status"] == "open"
 
 
+def test_more_inside_the_item_quote_is_enough_for_add():
+    result = run(FIXTURES["add_more"], item0={"mode_quote": None})  # "2 more tourniquets"
+    assert result.modes == {"tourniquet": "add"}
+
+
+@pytest.mark.parametrize("quote", ["half a dozen bandages", "a pair of bandages", "one and a half bandages"])
+def test_a_part_or_a_pair_is_asked_not_guessed(quote):
+    result = items_of(f"Birch-2 near the tree line, need {quote}", ("bandages", quote))
+    assert result.request["items"] == [] and result.request["unclear_items"][0]["question"] == "How many bandages?"
+
+
 def test_the_text_null_is_an_empty_field():
     result = run(CLEAR, casualties_quote="null", landmark="null")
     assert result.request["status"] == "open" and result.request["casualties"] is None
@@ -162,6 +182,22 @@ def test_place_words_that_are_not_in_the_message_are_dropped_and_flagged():
     result = run(CLEAR, location="at the pump house", landmark="pump house")
     assert result.unread_place and result.request["location_note"] is None
     assert not run(CLEAR, location=None, landmark=None).unread_place  # no place at all is not a made-up one
+
+
+@pytest.mark.parametrize(("said_place", "model_place", "landmark"), [
+    ("grid 4.2 6.1", "grid 6.1 4.2", None),  # swapped: would fly to the wrong place
+    ("2 klicks east of the tree line", "2 km east of the tree line", "tree line"),  # never the tree line itself
+    ("between the water tower and the tree line", "between the water tower and the tree line", "water tower"),
+    ("2 km north, 1 km east of the water tower", "2 km north, 1 km east of the water tower", "water tower"),
+    ("500 yards north of the water tower", "500 yards north of the water tower", "water tower"),
+    ("2 km from the water tower", "2 km from the water tower", "water tower"),
+])
+def test_a_place_code_cannot_read_for_sure_is_asked_never_guessed(said_place, model_place, landmark):
+    data = {**CLEAR["expected"], "location": model_place, "landmark": landmark}
+    text = CLEAR["text"].replace("near the tree line", said_place)
+    draft = validate(text, Extraction.model_validate(data), ALIASES)
+    request = locate(draft.request, draft.extraction, LANDMARKS, None if draft.unread_place else (1.0, 1.0))
+    assert request["status"] == "needs_clarification" and request.get("x_km") is None, request
 
 
 def test_a_tidied_place_falls_back_on_the_landmark_words():
@@ -177,11 +213,17 @@ def items_of(text: str, *pairs: tuple[str, str]) -> Draft:
     return validate(text, Extraction.model_validate(data), ALIASES)
 
 
-def test_same_item_with_two_counts_asks_how_many():
-    result = items_of(CLEAR["text"] + " and 2 tq", ("tourniquets", "six tourniquets"), ("tq", "2 tq"))
+@pytest.mark.parametrize("second", ["2 tq", "two more tq"])  # the second: in the message, or its number not shown
+def test_same_item_with_two_counts_asks_how_many(second):
+    result = items_of(CLEAR["text"] + " and 2 tq", ("tourniquets", "six tourniquets"), ("tq", second))
     assert result.request["items"] == []
     assert result.request["unclear_items"] == [
         {"sku": "tourniquet", "quote": "six tourniquets", "question": "How many tq?"}]
+
+
+def test_a_bare_number_is_not_tied_to_the_item_named_after_it():
+    result = items_of("Birch-2 near the tree line, bandages 6, tourniquets 2", ("tourniquets", "6"))
+    assert result.request["items"] == [] and result.request["unclear_items"][0]["sku"] == "tourniquet"
 
 
 def test_an_item_the_model_repeated_is_kept_once():

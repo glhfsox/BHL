@@ -1,7 +1,8 @@
 """Location: the place words → `x_km, y_km` on the local grid (km, x east, y north, post at `kb_params` post_x_km, post_y_km).
 
 `read` takes the numbers out of the place words (grid coordinates, or a distance and a direction): the model only
-copies the words, so it cannot get a number wrong. `locate` resolves a validated place, in this order:
+copies the words, so no number is the model's own. Words with a distance or a direction that `read` cannot place
+are not a place: the caller asks. `locate` resolves a validated place, in this order:
 
 1. grid coordinates ("grid 4.2 6.1")                         → source `message`
 2. a landmark, plus an offset ("2 km north of the tower")      → source `landmark`
@@ -23,11 +24,13 @@ DIAGONAL = 1 / math.sqrt(2)
 STEPS = {"N": (0, 1), "NE": (DIAGONAL, DIAGONAL), "E": (1, 0), "SE": (DIAGONAL, -DIAGONAL),
          "S": (0, -1), "SW": (-DIAGONAL, -DIAGONAL), "W": (-1, 0), "NW": (-DIAGONAL, DIAGONAL)}  # fmt: skip
 COMPASS = re.compile(
-    r"\b(north|south)[\s-]?(east|west)\b|\b(north|south|east|west)\b|\b(ne|nw|se|sw|n|s|e|w)\b"
+    r"\b(north|south)[\s-]?(east|west)\b|\b(north|south|east|west)\b|(?<!')\b(ne|nw|se|sw|n|s|e|w)\b"  # not "tower's"
 )
 SIGNED = re.compile(r"(?:(?<![\w.])-|\bminus\s+)?\d+(?:\.\d+)?")
 LABELLED = re.compile(r"\b([xy])\s*[:=]?\s*((?:-|minus\s+)?\d+(?:\.\d+)?)")
 METRES = re.compile(r"\d\s*(?:m|met(?:re|er)s?)\b")
+KM = re.compile(r"\d\s*(?:km|kms|kilomet(?:re|er)s?|klicks?)\b")
+GRID = re.compile(r"\bgrid\b|\b[xy]\s*[:=]?\s*-?\d")
 POST = {"post", "base", "the post", "the base", "our post", "the drone post"}
 WHERE = "Where are you? Send grid x y in km."
 
@@ -73,15 +76,22 @@ def coordinates_in(quote: str) -> tuple[float, float] | None:
     return (found[0], found[1]) if len(found) == 2 else None
 
 
-def read(quote: str) -> tuple[float | None, float | None, float | None, str | None]:
-    """(x_km, y_km, offset_km, direction) as the place words state them: one distance with a direction ("2 km north
-    of the tower", "300 m west of the post"), else grid coordinates ("grid 4.2 6.1"), else nothing."""
-    found, way = numbers(quote), compass(quote)
-    if way and len(found) == 1 and found[0] > 0:
-        metres = METRES.search(alpha2digit(norm(quote), "en", threshold=0))
+def read(quote: str) -> tuple[float | None, float | None, float | None, str | None] | None:
+    """(x_km, y_km, offset_km, direction) as the place words state them:
+    - one distance in km, klicks or metres with a direction ("2 km north of the tower", "300 m west of the post");
+    - grid coordinates ("grid 4.2 6.1", "x 4.2 y 6.1"): two numbers, no distance unit, and no direction word unless
+      the words say "grid" or label x and y ("6.1 north 4.2 east" is not read: the order would be a guess);
+    - a named place with no distance or direction: all None, the landmark decides.
+    None when the words give a distance or a direction that fits neither ("2 km north, 1 km east of the tower",
+    "500 yards north of the tower", "2 km from the tower"): placing them would be a guess, so the caller asks."""
+    text = alpha2digit(norm(quote), "en", threshold=0)
+    found, way, metres = numbers(quote), compass(quote), METRES.search(text)
+    unit = metres or KM.search(text)
+    if way and unit and len(found) == 1 and found[0] > 0:
         return None, None, found[0] / 1000 if metres else found[0], way
-    xy = coordinates_in(quote)
-    return (*xy, None, None) if xy else (None, None, None, None)
+    if not unit and (not way or GRID.search(text)) and (xy := coordinates_in(quote)):
+        return *xy, None, None
+    return None if found and (way or unit) else (None, None, None, None)
 
 
 def find_landmarks(text: str, landmarks: dict[str, tuple[float, float]]) -> set[tuple[float, float]]:

@@ -2,10 +2,12 @@
 
 Nothing here asks the model again (#80): at temperature 0 a retry mostly returns the same reply and costs a whole
 call. Instead:
-- words that are not in the message (a made-up callsign, place, wounded count or item) are dropped, and the request
-  goes to `needs_clarification` with a question for that field;
-- every number is read from the quoted words by code (quantity, wounded, grid coordinates, an offset), so it cannot
-  disagree with its quote; a quote without one exact number gives an unclear item ("How many water?");
+- an item or a place whose words are not in the message is dropped, and the request goes to `needs_clarification`
+  with a question ("What is 'X'?", "How many X?", "Where are you?");
+- a callsign or a wounded count whose words are not in the message is dropped without a question: a request with no
+  sender or no count is still sent, and nothing could answer such a question (#72);
+- every number is read from the quoted words by code (quantity, wounded, grid coordinates, an offset), so no number
+  is the model's own; a quote without one exact number gives an unclear item ("How many water?");
 - `add` needs its words ("more", "also") in the message, else the item is `set`;
 - the message lacks something (no quantity, an item we do not know) → a question, as before.
 
@@ -34,8 +36,9 @@ FILLER = {"of", "the", "to", "and", "for", "with"}  # a quote may add these: "wa
 GAP = {"of", "the", "to"}  # words that may lie between a quote's words in the message
 COUNT_WORDS = {"a", "an", "another", "more", "dozen", "dozens"}
 FUZZY_WORD = 5  # words this long may differ slightly from the message ("...ourniquets" → "tourniquets")
-WHO = "Who is calling?"
-WOUNDED = "How many wounded?"
+SMALL = FILLER | {"at", "near", "by", "in", "on"}  # the model may add these to a place ("at the water tower")
+PART = re.compile(r"\b(half|quarter|pair)\b")  # "half a dozen", "a pair of": not a number this code reads
+MORE = re.compile(r"\b(more|another|extra)\b")
 
 
 @dataclass
@@ -65,10 +68,11 @@ def squash(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
-def quote_in_message(quote: str, message: str, aliases: dict[str, str] | None = None) -> bool:
+def quote_in_message(quote: str, message: str, aliases: dict[str, str] | None = None, ordered: bool = False) -> bool:
     """The quote's words sit next to each other in the message, in any order ("water, 4 litres" for "4 litres of
-    water"); only `GAP` words may lie between them, so a number cannot move to another item ("2 tourniquets and 6
-    bandages" never gives "6 tourniquets"). Filler words may be added. A quote word matches a message word that is
+    water") or, with `ordered`, in the message's order ("grid 6.1 4.2" is not "grid 4.2 6.1"); only `GAP` words may
+    lie between them, so a number cannot move to another item ("2 tourniquets and 6 bandages" never gives
+    "6 tourniquets"). Filler words may be added. A quote word matches a message word that is
     the same, a close spelling of a long word (difflib ≥ `SKU_CUTOFF`: "tourniquets" for "...ourniquets"), or
     another alias of the same item ("tourniquets" for "tqs")."""
     msg = WORD.findall(message.lower())
@@ -83,12 +87,13 @@ def quote_in_message(quote: str, message: str, aliases: dict[str, str] | None = 
 
     for i in range(len(msg)):
         for j in range(i + len(needed), min(len(msg), i + len(needed) + 3) + 1):
-            free = list(range(i, j))
+            free, last = list(range(i, j)), -1
             for word in needed:
-                hit = next((k for k in free if fits(word, msg[k])), None)
+                hit = next((k for k in free if k > last and fits(word, msg[k])), None)
                 if hit is None:
                     break
                 free.remove(hit)
+                last = hit if ordered else -1
             else:
                 if all(msg[k] in GAP for k in free):
                     return True
@@ -171,7 +176,7 @@ def validate(text: str, reply: Reply, aliases: dict[str, str], variant: Variant 
     def count(quote: str) -> int | None:
         """The one whole positive number a quote states, else None."""
         try:
-            stated = quote_number(quote, numbered_aliases)
+            stated = None if PART.search(norm(quote)) else quote_number(quote, numbered_aliases)
         except ValueError:
             return None
         return int(stated) if stated and stated > 0 and stated == int(stated) else None
@@ -179,21 +184,22 @@ def validate(text: str, reply: Reply, aliases: dict[str, str], variant: Variant 
     sender = said(reply.sender)
     if sender and squash(sender) not in squash(text):
         sender = None
-        questions.append(WHO)
 
     place, landmark = said(reply.location), said(reply.landmark)
-    if place and not quote_in_message(place, text):  # tidied ("at the water tower" for "WATER TOWER") or made up
-        place = landmark if landmark and quote_in_message(landmark, text) else None
+    if place and not quote_in_message(place, text, ordered=True):
+        # Only small words added ("at the water tower" for "WATER TOWER"): the landmark's own words are the place.
+        added = set(WORD.findall(place.lower())) - set(WORD.findall((landmark or "").lower())) - SMALL
+        place = landmark if landmark and not added and quote_in_message(landmark, text, ordered=True) else None
+    numbers = location.read(place) if place else (None, None, None, None)
+    if numbers is None:  # a distance or a direction that code cannot place
+        place, numbers = None, (None, None, None, None)
+    x_km, y_km, offset_km, direction = numbers
     unread_place = place is None and said(reply.location) is not None
     if not (place and landmark and location.without_the(norm(landmark)) in norm(place)):
         landmark = None
-    x_km, y_km, offset_km, direction = location.read(place) if place else (None, None, None, None)
 
-    wounded, casualties = said(reply.casualties_quote), None
-    if wounded and not quote_in_message(wounded, text):
-        questions.append(WOUNDED)
-    elif wounded:
-        casualties = count(wounded)
+    wounded = said(reply.casualties_quote)
+    casualties = count(wounded) if wounded and quote_in_message(wounded, text) else None
 
     items, unclear, modes, unknown, checked = {}, {}, {}, [], []
     for item in reply.items:
@@ -204,8 +210,8 @@ def validate(text: str, reply: Reply, aliases: dict[str, str], variant: Variant 
         same = bool(own) and resolve_sku(own, aliases)[0] in meant
         if quoted and same and not name_in_quote(name, quote):
             name = own
-        elif quoted and (name_in_quote(name, quote) or quote_in_message(f"{name} {quote}", text, aliases)):
-            pass  # the name is in its quote, or right next to it ("tourniquets, six of them")
+        elif quoted and (name_in_quote(name, quote) or quote_in_message(f"{name} {quote}", text, aliases, True)):
+            pass  # the name is in its quote, or right before it ("tourniquets, six of them")
         elif named:
             quote = name  # the item is in the message, its number is not shown: asked below
         elif quoted:
@@ -214,10 +220,11 @@ def validate(text: str, reply: Reply, aliases: dict[str, str], variant: Variant 
             questions.append(f"What is {name!r}?")  # nothing of it is in the message: dropped
             continue
         quantity = count(quote)
-        cue = said(item.mode_quote) is not None and quote_in_message(item.mode_quote, text)
-        mode = "add" if item.mode == "add" and (cue or variant.mode == "free") else "set"
+        cue = item.mode_quote if said(item.mode_quote) and quote_in_message(item.mode_quote, text) else None
+        asks_more = cue is not None or MORE.search(norm(quote)) is not None  # "3 more litres of water" says it too
+        mode = "add" if item.mode == "add" and (asks_more or variant.mode == "free") else "set"
         checked.append(Item(name=name, quantity=quantity, mode=mode, quote=quote,
-                            mode_quote=item.mode_quote if mode == "add" and cue else None))
+                            mode_quote=cue if mode == "add" else None))
         sku, hint = pick_sku(item.model_copy(update={"name": name}), aliases, variant)
         if sku is None:
             unknown.append(name)
@@ -225,7 +232,7 @@ def validate(text: str, reply: Reply, aliases: dict[str, str], variant: Variant 
             continue
         question = f"How many {name}?"
         if sku in modes:  # named twice: one count is not clear any more, unless the model only repeated itself
-            if quote not in (items.get(sku, unclear.get(sku))["quote"], name):
+            if quote != items.get(sku, unclear.get(sku))["quote"]:
                 first = items.pop(sku, None) or unclear[sku]
                 unclear[sku] = {"sku": sku, "quote": first["quote"], "question": first.get("question", question)}
                 questions.append(unclear[sku]["question"])
