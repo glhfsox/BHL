@@ -1,0 +1,141 @@
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { inFlightText, quantity, stillNeededText } from "../lib/queue";
+import type { Request } from "../lib/types";
+import { FlightReport } from "./FlightReport";
+import { Glyph, HeldTag, STATE_LABEL } from "./Glyph";
+
+function Collapsible({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="d-section d-collapsible">
+      <button type="button" className="d-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "▼" : "▶"} {title}
+      </button>
+      {open && <div className="d-collapsible-body">{children}</div>}
+    </div>
+  );
+}
+
+function statusNote(r: Request): string {
+  if (r.state === "closed") return "Everything delivered.";
+  if (r.held) return "Held: the agent proposes nothing here until the operator releases it.";
+  if (r.state === "needs_clarification") return "Waiting for the sender’s answer before anything can fly.";
+  const out = r.flights.filter((f) => f.status === "In flight" || f.status === "Overdue").length;
+  if (out) return `${out} flight${out > 1 ? "s" : ""} approved or in the air for the outstanding quantity.`;
+  return "Waiting for a flight.";
+}
+
+export function Details({ request: r, rank, onClose }: { request: Request; rank?: number; onClose: () => void }) {
+  const [flightId, setFlightId] = useState<string>();
+  const flight = r.flights.find((f) => f.id === flightId);
+  const head = (
+    <div className="d-head">
+      <h2>{flight ? "Flight report" : "Details"}</h2>
+      <button type="button" className="icon-button" aria-label="Close details" onClick={onClose}>×</button>
+    </div>
+  );
+  if (flight) {
+    return (
+      <aside className="details" aria-label="Details">
+        {head}
+        <FlightReport flight={flight} request={r} onBack={() => setFlightId(undefined)} />
+      </aside>
+    );
+  }
+  return (
+    <aside className="details" aria-label="Details">
+      {head}
+
+      <div className="d-section">
+        <div className="d-title">{r.id} / {r.sender}</div>
+        <div className="d-state">
+          <Glyph state={r.state} /> {STATE_LABEL[r.state]}
+          {r.held && <> · <HeldTag /> <span className="muted">{r.held}</span></>}
+        </div>
+        <div className="muted">Received {r.received} &nbsp; {r.place ? r.place.said : "no place yet"}</div>
+        {rank !== undefined && <div className="muted">#{rank} in the queue</div>}
+      </div>
+
+      {r.proposal && (
+        <div className="d-section">
+          <h3>Agent proposal</h3>
+          <div>Send <b>{r.proposal}</b></div>
+          <div className="muted">All 7 checks pass · weight, battery, fiber, stock, need, drone, request</div>
+          <div className="d-actions">
+            <button type="button" className="primary">Approve</button>
+            <button type="button" className="secondary">Reject…</button>
+          </div>
+        </div>
+      )}
+
+      <div className="d-section">
+        <h3>Delivery status</h3>
+        <dl className="d-pairs">
+          <dt>Still needed</dt><dd>{stillNeededText(r)}</dd>
+          <dt>In flight</dt><dd>{inFlightText(r)}</dd>
+        </dl>
+        <p className="muted">{statusNote(r)}</p>
+        {r.flights.map((f) => (
+          <div key={f.id} className="flight-card">
+            <b className="underline">{f.id}</b>
+            <span>{f.status}</span>
+            <span className="muted">{f.what}</span>
+            <button type="button" className="link" onClick={() => setFlightId(f.id)}>View report</button>
+          </div>
+        ))}
+      </div>
+
+      <Collapsible title="Radio message">
+        {r.messages.map((m) => (
+          <div key={m.time} className="d-message">
+            <div className="small muted">{m.time} · {m.note}</div>
+            <div>“{m.text}”</div>
+          </div>
+        ))}
+      </Collapsible>
+
+      <Collapsible title="Extracted fields">
+        <dl className="d-pairs">
+          {r.extracted.map((x) => (
+            <div key={x.field} className="d-pair">
+              <dt>{x.field}</dt>
+              <dd><b>{x.value}</b> <span className="muted">from “{x.quote}”</span></dd>
+            </div>
+          ))}
+        </dl>
+      </Collapsible>
+
+      <div className="d-section">
+        <h3>Supplies</h3>
+        <table className="table">
+          <thead>
+            <tr><th>Item</th><th className="num">Requested</th><th className="num">Delivered</th><th className="num">In flight</th><th className="num">Still needed</th></tr>
+          </thead>
+          <tbody>
+            {r.needs.map((n) => (
+              <tr key={n.item}>
+                <td>{n.item}</td>
+                <td className="num">{quantity(n.requested, n)}</td>
+                <td className="num">{quantity(n.delivered, n)}</td>
+                <td className="num">{quantity(n.inFlight, n)}</td>
+                <td className="num">{quantity(n.stillNeeded, n)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {r.unclear.map((q) => (
+          <p key={q} className="muted">▲ {q}</p>
+        ))}
+      </div>
+
+      <Collapsible title="History">
+        {r.history.map((h, i) => (
+          <div key={i} className="d-history">
+            <span>{h.time}</span><span className="muted">{h.source}</span><span>{h.what}</span>
+          </div>
+        ))}
+      </Collapsible>
+    </aside>
+  );
+}
