@@ -120,7 +120,7 @@ export function RequestDetails({
 
         {editing ? (
           <RequestEditForm
-            key={request.id}
+            key={`edit-${request.id}`}
             snapshot={snapshot}
             request={request}
             refresh={refresh}

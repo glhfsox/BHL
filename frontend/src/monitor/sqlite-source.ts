@@ -144,6 +144,7 @@ function stateNote(
   flightCount: number,
   question: string | null,
   cancelReason?: string,
+  pastFlightCount = 0,
 ): string {
   const parts: string[] = [];
   const split = str(row.split_from);
@@ -166,7 +167,7 @@ function stateNote(
     parts.push(cancelReason === undefined ? "Nothing is outstanding." : cancelReason);
   } else {
     parts.push(
-      flightCount > 0
+      pastFlightCount > 0
         ? "Earlier flights did not cover the request; the rest is still needed."
         : "No flight has been approved yet.",
     );
@@ -220,10 +221,11 @@ function readRequests(db: DatabaseSync, flights: Flight[]): ResupplyRequest[] {
     cancelState.set(String(c.id), { reason: str(c.cancelled_reason) });
   }
   const flightCount = new Map<string, number>();
+  const pastFlightCount = new Map<string, number>();
   for (const f of flights) {
-    if (f.status === "approved" || f.status === "in_flight" || f.status === "overdue") {
-      flightCount.set(f.requestId, (flightCount.get(f.requestId) ?? 0) + 1);
-    }
+    const live = f.status === "approved" || f.status === "in_flight" || f.status === "overdue";
+    const counts = live ? flightCount : pastFlightCount;
+    counts.set(f.requestId, (counts.get(f.requestId) ?? 0) + 1);
   }
 
   return rows.map((r): ResupplyRequest => {
@@ -315,6 +317,7 @@ function readRequests(db: DatabaseSync, flights: Flight[]): ResupplyRequest[] {
         cancelState.has(id)
           ? `Cancelled by the operator${cancelState.get(id)?.reason ? `: ${cancelState.get(id)?.reason}` : ""}.`
           : undefined,
+        pastFlightCount.get(id) ?? 0,
       ),
     };
     if (status === "needs_clarification" || clarificationText) {
