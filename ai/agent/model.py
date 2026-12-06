@@ -20,7 +20,8 @@ from .dispatch import shaped
 from .numbers import ModelDown, Unusable
 
 # Per request. Ollama keeps OLLAMA_NUM_PARALLEL such windows in memory (4 × 6144 take 8.6 GB; 4 × 40960 took 30 GB
-# and spilled to the CPU), so /next does not wait for intake. A request of the queue takes ~230 tokens: about 14 fit.
+# and spilled to the CPU), so /next does not wait for intake. The first prompt.FULL requests of the queue take ~245
+# tokens each, the rest ~52: about 54 fit.
 NUM_CTX = 6144
 MAX_REPLIES = 6  # model replies per attempt; each is a tool call or the end
 TIMEOUT_S = 120

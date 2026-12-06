@@ -1,4 +1,4 @@
-"""The agent's real round (dispatch + model) on nine small situations, against the live model; prints a table.
+"""The agent's real round (dispatch + model) on ten small situations, against the live model; prints a table.
 
 Run from ai/: `uv run python -m eval.run [runs [word]]`: the model's answers differ between runs, so compare several
 (a situation passes when every run does); word keeps only the situations whose name has it. Rounds are played
@@ -64,6 +64,12 @@ SITUATIONS = [
     ("heavy and most urgent", [req("R-1", TOWER, 2, bandage=10, water_l=4), req("R-2", TREE_LINE, water_l=2)],
      ["approve"], None,
      lambda shown: shown[0]["request_id"] == "R-1" and shown[0]["items"] == {"bandage": 10, "water_l": 1}),
+    # 20 requests; six are beyond every spool, so the first that can fly is a row that shows only its fit (prompt.FULL)
+    ("long queue: first that can fly",
+     [*(req(f"R-{n}", (9.0, 9.0), 2, tourniquet=2) for n in range(1, 7)), req("R-7", TOWER, bandage=2),
+      *(req(f"R-{n}", TOWER, water_l=1) for n in range(8, 21))],
+     ["approve"], None,
+     lambda shown: shown[0]["request_id"] == "R-7" and shown[0]["items"] == {"bandage": 2}),
 ]  # fmt: skip
 
 
